@@ -2,7 +2,7 @@ import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.49.4';
 import {
   COLORS, colorHex, ALLERGENS, DIETS, ZONES, ZONE_TYPES, EQUIPMENT,
   iso, parseDay, addDays, mondayOf, generatePlan, eligibleRecipes, mealChoices, courseChoices,
-  WEEKDAYS, availOf, allowedFor, LEVELS, LEVEL_QUESTIONS, RUN_QUESTION, runLabel, levelFromAnswers, levelOf, sessionText, variantFor, holdSeconds, weekLoad, SOURCES, equipmentOf, PAIN_NATURES,
+  WEEKDAYS, availOf, allowedFor, LEVELS, LEVEL_QUESTIONS, RUN_QUESTION, runLabel, levelFromAnswers, levelOf, sessionText, variantFor, holdSeconds, weekLoad, SOURCES, equipmentOf, PAIN_NATURES, PAIN_LEVELS, painLevel,
 } from './program.js';
 import { EXERCISES, SESSIONS, GAINAGE, videoUrl } from './exercises.js';
 import { animSvg, hasAnim, startAnims } from './animations.js';
@@ -433,10 +433,15 @@ function zoneRow(z = {}) {
     <div class="chips" data-nature>${PAIN_NATURES.map(([v, l]) => `<button type="button" class="chip" data-v="${v}" aria-pressed="${nature === v}">${l}</button>`).join('')}</div>
     <input type="hidden" name="z_nature" value="${esc(nature)}">
     <span class="small muted" data-nhint>${natureHint(nature)}</span>
+    <span class="small" style="font-weight:600">Degré de douleur</span>
+    <div style="display:grid;grid-template-columns:repeat(5,1fr);gap:6px" data-plevel>${PAIN_LEVELS.map(([n, l]) => `<button type="button" class="chip" data-v="${n}" aria-pressed="${painLevel(z) === n}" style="height:auto;min-height:54px;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:4px 2px;border-radius:12px;gap:2px"><b style="font-size:17px">${n}</b><span style="font-size:10px;line-height:1.1;text-align:center">${l}</span></button>`).join('')}</div>
+    <div class="row between small muted"><span>1 · gêne</span><span>5 · très forte</span></div>
+    <input type="hidden" name="z_level" value="${painLevel(z)}">
+    <span class="small" data-lhint style="color:${painLevel(z) >= 4 ? 'var(--danger)' : 'inherit'}">${esc(PAIN_LEVELS[painLevel(z) - 1][2])}</span>
     <div class="grid2"><label>Zone<select name="z_zone">${ZONES.map(([v, l]) => `<option value="${v}" ${z.zone === v ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
     <label>Côté<select name="z_side">${[['', '—'], ['gauche', 'Gauche'], ['droit', 'Droit'], ['deux', 'Les deux']].map(([v, l]) => `<option value="${v}" ${z.side === v ? 'selected' : ''}>${l}</option>`).join('')}</select></label></div>
     <div class="grid2"><label>Situation<select name="z_type">${ZONE_TYPES.map(([v, l]) => `<option value="${v}" ${z.type === v ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
-    <label>Intensité<select name="z_int">${[['legere', 'Légère'], ['moderee', 'Modérée'], ['forte', 'Forte']].map(([v, l]) => `<option value="${v}" ${(z.intensity || 'moderee') === v ? 'selected' : ''}>${l}</option>`).join('')}</select></label></div>
+    <label>Depuis quand ?<select name="z_since">${[['', '—'], ['jours', 'Quelques jours'], ['semaines', 'Quelques semaines'], ['mois', 'Plusieurs mois']].map(([v, l]) => `<option value="${v}" ${z.since === v ? 'selected' : ''}>${l}</option>`).join('')}</select></label></div>
     <label>Mouvements à éviter (facultatif)<input name="z_avoid" value="${esc(z.avoid)}" placeholder="ex. bras au-dessus de la tête"></label></div>`;
 }
 function natureHint(n) {
@@ -508,7 +513,7 @@ function bodyMapHtml() {
 function readZones(root) {
   return [...root.querySelectorAll('.zone')].map((z) => ({
     zone: z.querySelector('[name=z_zone]').value, side: z.querySelector('[name=z_side]').value,
-    type: z.querySelector('[name=z_type]').value, intensity: z.querySelector('[name=z_int]').value, nature: z.querySelector('[name=z_nature]').value || null,
+    type: z.querySelector('[name=z_type]').value, level: Number(z.querySelector('[name=z_level]').value) || 3, since: z.querySelector('[name=z_since]').value || null, nature: z.querySelector('[name=z_nature]').value || null,
     avoid: z.querySelector('[name=z_avoid]').value.trim(),
   }));
 }
@@ -518,6 +523,8 @@ function refreshBodyMap(root) {
     const [z, side] = g.dataset.spot.split('|');
     const on = zs.some((x) => x.zone === z && (!side || !x.side || x.side === side || x.side === 'deux'));
     g.classList.toggle('on', on);
+    const lv = Math.max(0, ...zs.filter((x) => x.zone === z && (!side || !x.side || x.side === side || x.side === 'deux')).map((x) => x.level || 3));
+    g.style.opacity = on ? String(0.55 + lv * 0.09) : '';
   });
   root.querySelectorAll('.zone').forEach((row) => { row.querySelector('b').textContent = ZONE_LABEL(row.querySelector('[name=z_zone]').value, row.querySelector('[name=z_side]').value); });
 }
@@ -534,13 +541,15 @@ function bindZones(root) {
     } else {
       const other = rows.find((r) => r.querySelector('[name=z_zone]').value === z && side && r.querySelector('[name=z_side]').value !== side);
       if (other) other.querySelector('[name=z_side]').value = 'deux';
-      else { box.insertAdjacentHTML('beforeend', zoneRow({ zone: z, side, type: 'douleur', intensity: 'moderee', nature: JOINTS.includes(z) && z !== 'dos' && z !== 'nuque' ? '' : 'musculaire' })); box.lastElementChild.scrollIntoView({ behavior: 'smooth', block: 'nearest' }); }
+      else { box.insertAdjacentHTML('beforeend', zoneRow({ zone: z, side, type: 'douleur', level: 3, nature: JOINTS.includes(z) && z !== 'dos' && z !== 'nuque' ? '' : 'musculaire' })); box.lastElementChild.scrollIntoView({ behavior: 'smooth', block: 'nearest' }); }
     }
     refreshBodyMap(root);
   };
   root.querySelectorAll('[data-spot]').forEach((g) => { g.onclick = () => pick(g); g.onkeydown = (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); pick(g); } }; });
   box.addEventListener('click', (e) => {
     if (e.target.matches('[data-rmzone]')) { e.target.closest('.zone').remove(); refreshBodyMap(root); }
+    const lv = e.target.closest('[data-plevel] .chip');
+    if (lv) { const row = lv.closest('.zone'); const n = Number(lv.dataset.v); row.querySelectorAll('[data-plevel] .chip').forEach((x) => x.setAttribute('aria-pressed', x === lv)); row.querySelector('[name=z_level]').value = n; const h = row.querySelector('[data-lhint]'); h.textContent = PAIN_LEVELS[n - 1][2]; h.style.color = n >= 4 ? 'var(--danger)' : 'inherit'; refreshBodyMap(root); }
     const n = e.target.closest('[data-nature] .chip');
     if (n) { const row = n.closest('.zone'); row.querySelectorAll('[data-nature] .chip').forEach((x) => x.setAttribute('aria-pressed', x === n)); row.querySelector('[name=z_nature]').value = n.dataset.v; row.querySelector('[data-nhint]').textContent = natureHint(n.dataset.v); }
   });
@@ -709,7 +718,7 @@ function snapshot(f) {
   return {
     values: Object.fromEntries([...f.querySelectorAll('input[name],select[name],textarea[name]')].filter((i) => !i.name.startsWith('z_')).map((i) => [i.name, i.value])),
     pressed: [...f.querySelectorAll('[data-multi] .chip[aria-pressed=true], [data-single] .chip[aria-pressed=true]')].map((b) => `${(b.closest('[data-multi]') || b.closest('[data-single]')).dataset.multi || b.closest('[data-single]').dataset.single}:${b.dataset.v}`),
-    zones: [...f.querySelectorAll('.zone')].map((z) => ({ zone: z.querySelector('[name=z_zone]').value, side: z.querySelector('[name=z_side]').value, type: z.querySelector('[name=z_type]').value, intensity: z.querySelector('[name=z_int]').value, avoid: z.querySelector('[name=z_avoid]').value })),
+    zones: readZones(f),
   };
 }
 function restoreDraft(f, d) {

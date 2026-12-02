@@ -34,10 +34,22 @@ const ZONE_BASE = {
 // Nature de la douleur.
 export const PAIN_NATURES = [['musculaire', 'Musculaire'], ['tendineuse', 'Tendineuse'], ['osseuse', 'Osseuse'], ['articulaire', 'Articulaire'], ['inconnue', 'Je ne sais pas']];
 const LOWER = ['dos', 'hanche', 'genou', 'cheville', 'fessiers', 'quadriceps', 'ischios', 'mollets'];
-// Douleur osseuse au bas du corps : plus d'impacts (course, sauts).
-export const noImpact = (member) => ((member?.health && member.health.zones) || []).some((z) => z.nature === 'osseuse' && LOWER.includes(z.zone));
-function baseZones(member) {
-  const zs = ((member?.health && member.health.zones) || []).map((z) => z.zone);
+// Degré de douleur de 1 à 5 (les anciennes intensités sont converties).
+export const PAIN_LEVELS = [
+  [1, 'Gêne légère', 'On garde les exercices, sans les variantes plus dures pour cette zone.'],
+  [2, 'Légère', 'Les exercices à risque pour cette zone sont retirés.'],
+  [3, 'Modérée', 'Exercices à risque retirés et un tour de moins en renfo.'],
+  [4, 'Forte', 'Séances plus courtes et un tour de moins ; pour le bas du corps, plus de course ni de sauts. Demande l\'avis d\'un médecin.'],
+  [5, 'Très forte', 'Plus de renfo : marche douce, mobilité et respiration seulement, le temps que ça passe. Consulte un médecin.'],
+];
+export const painLevel = (z) => Number(z.level) || { legere: 2, moderee: 3, forte: 4 }[z.intensity] || 3;
+const zonesList = (member) => (member?.health && member.health.zones) || [];
+export const maxPain = (member) => Math.max(0, ...zonesList(member).map(painLevel));
+// Douleur osseuse ou forte au bas du corps : plus d'impacts (course, sauts).
+export const noImpact = (member) => zonesList(member).some((z) => LOWER.includes(z.zone) && (z.nature === 'osseuse' || painLevel(z) >= 4)) || maxPain(member) >= 5;
+// Zones dont on retire les exercices à risque (à partir du degré 2) ; avec all, aussi les gênes légères.
+function baseZones(member, all = false) {
+  const zs = zonesList(member).filter((z) => all || painLevel(z) >= 2).map((z) => z.zone);
   return [...new Set(zs.flatMap((z) => [z, ...(ZONE_BASE[z] || [])]))];
 }
 export const ZONE_TYPES = [['douleur', 'Douleur actuelle'], ['blessure', 'Blessure récente'], ['chronique', 'Gêne ancienne / chronique'], ['operation', 'Opération'], ['autre', 'Autre']];
@@ -168,7 +180,8 @@ export function generatePlan(settings, members) {
     for (const m of members) {
       const { eq, hasBike, canWalk } = equipmentOf(settings, m);
       const canRun = equipmentOf(settings, m).canRun && !noImpact(m);
-      const av = availOf(m); const M = av.minutes;
+      const pain = maxPain(m);
+      const av = availOf(m); const M = pain >= 4 ? Math.max(15, Math.round(av.minutes * 0.7 / 5) * 5) : av.minutes;
       const chosen = spread(av.days, av.sessions);
       const kinds = ROTATION[chosen.length] || ROTATION[4];
       let renfoN = 0;
@@ -176,7 +189,9 @@ export function generatePlan(settings, members) {
         const runNow = canRun && w >= runFrom && (kinds[i] === 'long' || (kinds[i] === 'cardio' && runCount[m.id] !== undefined && kinds.filter((k) => k !== 'renfo').length <= 3));
         const day = addDays(start, (w - 1) * 7 + dIdx);
         const kind = kinds[i];
-        if (kind === 'renfo') {
+        if (kind === 'renfo' && pain >= 5) {
+          week[dIdx].push({ key: 'mobilite', title: 'Mobilité douce (douleur)', minutes: 15, member: m.id, detail: '15 min de mobilité très douce, sans jamais aller dans la douleur. Le renfo reprendra quand la douleur aura baissé (mets-la à jour dans le point hebdo).' });
+        } else if (kind === 'renfo') {
           const letter = 'ABC'[renfoN++ % 3];
           const rounds = Math.max(2, Math.min(4, Math.round(M / 15) + (phase >= 1 ? 1 : 0) - 1));
           const exercises = pickExercises(m, eq, ['bas', 'haut', 'tronc', 'bas', 'haut'], `${day}${letter}${m.id}`, M >= 45 ? 8 : 6).map((e) => e.n);
@@ -319,7 +334,7 @@ const VARIANTS = {
   'Gainage latéral sur les genoux': [[3, 'Gainage latéral', ['epaule', 'cotes']]],
 };
 export function variantFor(name, level, member) {
-  const zones = baseZones(member);
+  const zones = baseZones(member, true);
   let out = name;
   for (const [lvl, v, avoid] of VARIANTS[name] || []) if (level >= lvl && !avoid.some((z) => zones.includes(z)) && !(noImpact(member) && /saut/i.test(v))) out = v;
   return out;
@@ -331,8 +346,9 @@ export function sessionText(s, member, week = 1, weeks = 6, runFrom = 1, hasBike
   const phase = week <= Math.ceil(weeks / 3) ? 0 : week <= Math.ceil((2 * weeks) / 3) ? 1 : 2;
   const M = s.minutes || 30;
   if (s.key === 'renfo') {
-    const d = renfoDose(level, phase);
-    return `${hasBike ? '5 à 10 min de vélo tranquille pour s\'échauffer' : '5 min d\'échauffement articulaire'}, puis ${d.rounds} tour${d.rounds > 1 ? 's' : ''} du circuit : ${d.reps} répétitions par exercice (positions tenues : ${holdSeconds(level)} s), ${d.rest} s de pause entre les exercices. Mouvements lents et contrôlés ; les 2 dernières répétitions doivent être difficiles mais propres.`;
+    const d0 = renfoDose(level, phase); const pain = maxPain(member);
+    const d = pain >= 3 ? { ...d0, rounds: Math.max(1, d0.rounds - 1) } : d0;
+    return `${hasBike ? '5 à 10 min de vélo tranquille pour s\'échauffer' : '5 min d\'échauffement articulaire'}, puis ${d.rounds} tour${d.rounds > 1 ? 's' : ''} du circuit : ${d.reps} répétitions par exercice (positions tenues : ${holdSeconds(level)} s), ${d.rest} s de pause entre les exercices. Mouvements lents et contrôlés ; les 2 dernières répétitions doivent être difficiles mais propres.${pain >= 3 ? ' Un tour de moins que d\'habitude à cause de ta douleur : arrête un exercice s\'il fait mal.' : ''}`;
   }
   if (s.key === 'marche') return `${M} min de ${['', 'marche d\'un bon pas', 'marche active', 'marche rapide, avec des côtes si possible', 'marche très rapide, ou alterne 5 min de marche et 5 min de footing léger'][level]}.`;
   if (s.key === 'velo') return `${Math.max(15, M - 10)} min de vélo ${['', 'à allure facile (tu peux parler)', 'à allure facile, avec 3 accélérations d\'1 min', 'avec 5 × (2 min soutenues + 2 min faciles)', 'avec 8 × (1 min intense + 1 min facile)'][level]}${/gainage/i.test(s.title) ? ', puis 10 min de gainage' : ''}.`;
