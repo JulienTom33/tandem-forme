@@ -424,7 +424,7 @@ function profileForm(m, takenColor) {
   </div>`;
 }
 const ZONE_LABEL = (z, side) => `${(ZONES.find((x) => x[0] === z) || [z, z])[1]}${side === 'gauche' ? ' gauche' : side === 'droit' ? ' droit' : side === 'deux' ? ' (les deux)' : ''}`;
-const JOINTS = ['nuque', 'epaule', 'coude', 'poignet', 'dos', 'hanche', 'genou', 'cheville'];
+const JOINTS = ['epaule', 'coude', 'poignet', 'hanche', 'genou', 'cheville'];
 function zoneRow(z = {}) {
   const nature = z.nature || (z.type === 'tendinite' ? 'tendineuse' : JOINTS.includes(z.zone) ? '' : 'musculaire');
   return `<div class="card zone" style="margin-bottom:8px;border-left:4px solid #F26B1D">
@@ -450,65 +450,95 @@ function natureHint(n) {
     tendineuse: 'Tendinite, douleur près de l\'articulation à l\'effort : on évite les répétitions qui tirent sur le tendon. À faire voir si ça dure plus de 2 semaines.',
     osseuse: 'Douleur précise sur l\'os, qui augmente avec les chocs : plus de course ni de sauts pour le bas du corps. Consulte un médecin pour écarter une fracture de fatigue.',
     articulaire: 'Douleur dans l\'articulation (genou, épaule…) : on évite les mouvements à risque pour elle.',
+    nerveuse: 'Brûlure, décharge électrique, fourmillements ou engourdissement qui suivent un trajet : sciatique (fesse et arrière de la jambe), cruralgie (avant de la cuisse), névralgie cervico-brachiale (cou et bras), névralgie intercostale (le long des côtes). On ménage aussi l\'origine du nerf (bas du dos ou cou). À faire voir par un médecin, vite en cas de perte de force ou d\'engourdissement.',
     inconnue: 'Pas grave : on retire les exercices à risque pour cette zone. Si la douleur est vive ou dure, demande l\'avis d\'un médecin.',
   }[n] || 'Choisis la nature de la douleur si tu la connais.';
 }
-// Carte du corps : silhouette de face et de dos avec les groupes musculaires et les articulations.
-// De face, la droite de la personne est à gauche du dessin ; de dos, c'est l'inverse.
-const BODY_W = 300;
-function half(cx, pts, mirror) { return pts.map(([x, y]) => `${(cx + (mirror ? -x : x)).toFixed(1)},${y}`); }
-const OUTLINE = [[7, 50], [13, 57], [33, 63], [43, 71], [47, 90], [49, 114], [52, 139], [56, 166], [58, 181], [52, 184], [47, 170], [42, 142], [36, 118], [32, 97], [30, 118], [28, 145], [31, 165], [30, 200], [27, 228], [24, 262], [21, 300], [26, 318], [9, 320], [10, 300], [11, 262], [12, 228], [8, 190], [2, 172]];
-function silhouette(cx) {
-  const r = half(cx, OUTLINE, false); const l = half(cx, OUTLINE, true).reverse();
-  return `<ellipse cx="${cx}" cy="29" rx="15" ry="19" fill="#202125" stroke="#6B6E75" stroke-width="1.5"/>
-    <polygon points="${[...r, `${cx},172`, ...l].join(' ')}" fill="#202125" stroke="#6B6E75" stroke-width="1.5" stroke-linejoin="round"/>`;
+// Carte du corps : silhouette de face et de dos, muscles en formes arrondies, articulations en ronds.
+// Coordonnées d'une demi-silhouette (x mesuré depuis l'axe du corps, vers la droite du dessin), symétrisée.
+const BODY_HALF = [ // segments de Bézier : [départ, contrôle 1, contrôle 2, arrivée] enchaînés
+  [10, 56], [11, 64], [11, 72], [14, 76, 30, 78, 40, 82], [50, 85, 56, 96, 56, 110], [57, 130, 59, 150, 60, 165],
+  [62, 185, 64, 203, 64, 216], [66, 228, 67, 240, 63, 250], [60, 256, 55, 254, 54, 246], [53, 238, 53, 230, 53, 222],
+  [51, 205, 48, 185, 46, 168], [44, 150, 43, 128, 42, 114], [41, 120, 39, 126, 38, 132], [37, 150, 35, 165, 34, 176],
+  [36, 190, 38, 204, 38, 216], [39, 242, 36, 270, 33, 288], [32, 296, 32, 304, 32, 310], [35, 326, 34, 346, 29, 362],
+  [27, 370, 27, 377, 28, 383], [31, 389, 31, 397, 25, 398], [19, 399, 14, 398, 13, 393], [13, 381, 14, 371, 14, 362],
+  [12, 345, 11, 330, 12, 315], [13, 305, 12, 295, 11, 288], [10, 265, 8, 240, 4, 222], [2, 218, 0, 217, 0, 217],
+];
+function outlinePath(cx) {
+  // côté droit : de la nuque à l'entrejambe ; côté gauche : retour en miroir
+  const segs = []; let cur = [BODY_HALF[0][0], BODY_HALF[0][1]];
+  for (const p of BODY_HALF.slice(1)) {
+    const seg = p.length === 2 ? [cur, cur, [p[0], p[1]], [p[0], p[1]]] : [cur, [p[0], p[1]], [p[2], p[3]], [p[4], p[5]]];
+    segs.push(seg); cur = seg[3];
+  }
+  const f = (pt, k = 1) => `${(cx + k * pt[0]).toFixed(1)},${pt[1]}`;
+  let d = `M${f(segs[0][0])}`;
+  for (const [, c1, c2, e] of segs) d += ` C${f(c1)} ${f(c2)} ${f(e)}`;
+  for (const [st, c1, c2] of [...segs].reverse()) d += ` C${f(c2, -1)} ${f(c1, -1)} ${f(st, -1)}`;
+  return `${d} Z`;
 }
-// Muscles : ['e', zone, x, y, rx, ry, rotation, symétrique] (ellipse) ou ['p', zone, [[x, y]…], symétrique] (forme libre).
-// x est mesuré depuis l'axe du corps, vers la gauche du dessin.
+// Forme fermée et arrondie passant par des points (Catmull-Rom).
+function blob(pts) {
+  const n = pts.length; const P = (i) => pts[(i + n) % n];
+  let d = `M${P(0)[0].toFixed(1)},${P(0)[1].toFixed(1)}`;
+  for (let i = 0; i < n; i++) {
+    const p0 = P(i - 1), p1 = P(i), p2 = P(i + 1), p3 = P(i + 2);
+    d += ` C${(p1[0] + (p2[0] - p0[0]) / 6).toFixed(1)},${(p1[1] + (p2[1] - p0[1]) / 6).toFixed(1)} ${(p2[0] - (p3[0] - p1[0]) / 6).toFixed(1)},${(p2[1] - (p3[1] - p1[1]) / 6).toFixed(1)} ${p2[0].toFixed(1)},${p2[1].toFixed(1)}`;
+  }
+  return `${d} Z`;
+}
+// [zone, points (côté droit du dessin), symétrique ?]
 const FRONT = [
-  ['e', 'epaule', 37, 73, 9.5, 10.5, 25, true], ['e', 'pectoraux', 14, 81, 13, 10, -8, true],
-  ['e', 'biceps', 40, 99, 5.5, 13, -8, true], ['e', 'avantbras', 45, 131, 5.5, 10, -12, true], ['e', 'avantbras', 49, 150, 4, 9, -10, true],
-  ...[100, 114, 128].flatMap((y) => [['e', 'abdos', 6, y, 5.2, 6, 0, false], ['e', 'abdos', -6, y, 5.2, 6, 0, false]]), ['e', 'abdos', 0, 146, 7, 8, 0, false],
-  ['e', 'cotes', 20, 112, 4.5, 9, 10, true], ['e', 'cotes', 21, 132, 4.5, 9, 5, true],
-  ['e', 'hanche', 6, 188, 3.8, 17, -6, true],
-  ['e', 'quadriceps', 22, 192, 6, 24, 8, true], ['e', 'quadriceps', 14, 196, 5.5, 25, -2, true], ['e', 'quadriceps', 14, 219, 5.5, 7, 0, true],
-  ['e', 'mollets', 20, 262, 4.2, 19, 4, true], ['e', 'mollets', 13.5, 262, 3.5, 16, 0, true],
+  ['trapezes', [[11, 71], [15, 74], [31, 79], [23, 82], [13, 79]], true],
+  ['epaule', [[37, 84], [47, 84], [54, 93], [55, 106], [50, 115], [44, 107], [39, 96]], true],
+  ['pectoraux', [[4, 89], [15, 84], [33, 87], [39, 96], [37, 111], [25, 119], [10, 119], [4, 113]], true],
+  ['biceps', [[43, 113], [50, 115], [54, 131], [53, 150], [49, 158], [45, 148], [43, 130]], true],
+  ['avantbras', [[48, 172], [56, 172], [61, 190], [61, 208], [57, 213], [52, 200], [48, 186]], true],
+  ['abdos', [[3, 123], [14, 123], [15, 136], [3, 137]], true], ['abdos', [[3, 141], [15, 141], [15, 154], [3, 155]], true], ['abdos', [[3, 159], [15, 159], [15, 172], [3, 173]], true],
+  ['abdos', [[3, 177], [15, 177], [13, 197], [6, 211], [3, 211]], true],
+  ['cotes', [[20, 123], [31, 125], [33, 150], [31, 170], [23, 177], [19, 160], [18, 139]], true],
+  ['hanche', [[8, 214], [18, 216], [18, 240], [13, 262], [8, 250]], true],
+  ['quadriceps', [[30, 216], [36, 222], [36, 251], [32, 280], [27, 284], [27, 255]], true],
+  ['quadriceps', [[20, 219], [28, 219], [29, 251], [26, 280], [21, 284], [19, 252]], true],
+  ['quadriceps', [[14, 263], [20, 270], [21, 286], [15, 288], [12, 278]], true],
+  ['tibia', [[21, 311], [28, 314], [28, 340], [25, 360], [21, 360], [20, 336]], true],
+  ['mollets', [[30, 316], [33, 330], [31, 350], [29, 347], [29, 330]], true],
 ];
 const BACK = [
-  ['p', 'trapezes', [[0, 52], [8, 58], [25, 68], [13, 80], [5, 100], [0, 106], [-5, 100], [-13, 80], [-25, 68], [-8, 58]], false],
-  ['e', 'epaule', 37, 73, 9.5, 10.5, 25, true], ['e', 'triceps', 41, 99, 5.5, 13, -8, true],
-  ['e', 'avantbras', 45, 131, 5.5, 10, -12, true], ['e', 'avantbras', 49, 150, 4, 9, -10, true],
-  ['p', 'dorsaux', [[14, 84], [29, 88], [28, 108], [19, 126], [9, 120], [8, 104]], true],
-  ['e', 'dos', 5.5, 136, 5, 11, 0, false], ['e', 'dos', -5.5, 136, 5, 11, 0, false],
-  ['e', 'fessiers', 12, 168, 12, 12.5, 0, true],
-  ['e', 'ischios', 21, 206, 5.5, 24, 6, true], ['e', 'ischios', 12.5, 208, 5.5, 24, -3, true],
-  ['e', 'mollets', 20, 257, 6.5, 17, 4, true], ['e', 'mollets', 13, 257, 6, 16, -4, true],
+  ['nuque', [[-6, 60], [6, 60], [8, 70], [0, 75], [-8, 70]], false],
+  ['trapezes', [[0, 77], [9, 74], [15, 78], [37, 85], [25, 93], [15, 110], [7, 138], [0, 146], [-7, 138], [-15, 110], [-25, 93], [-37, 85], [-15, 78], [-9, 74]], false],
+  ['epaule', [[38, 86], [47, 84], [54, 93], [55, 106], [50, 115], [44, 107], [40, 96]], true],
+  ['triceps', [[43, 113], [51, 115], [55, 132], [53, 152], [48, 158], [44, 140]], true],
+  ['avantbras', [[48, 172], [56, 172], [61, 190], [61, 208], [57, 213], [52, 200], [48, 186]], true],
+  ['dorsaux', [[18, 104], [33, 96], [37, 113], [34, 140], [27, 168], [17, 160], [12, 132]], true],
+  ['dos', [[-10, 150], [10, 150], [14, 172], [10, 185], [-10, 185], [-14, 172]], false],
+  ['fessiers', [[2, 191], [16, 187], [32, 195], [36, 212], [30, 230], [14, 232], [3, 226]], true],
+  ['ischios', [[22, 238], [33, 242], [33, 272], [28, 288], [22, 284], [21, 260]], true],
+  ['ischios', [[8, 238], [19, 238], [19, 262], [17, 286], [11, 286], [8, 262]], true],
+  ['mollets', [[22, 308], [31, 314], [32, 336], [26, 352], [21, 341]], true],
+  ['mollets', [[10, 308], [20, 308], [20, 338], [15, 353], [10, 338]], true],
 ];
-const JOINT_DOTS = [['coude', 42, 118], ['poignet', 53, 163], ['hanche', 28, 163], ['genou', 19, 230], ['cheville', 17, 302]];
+const JOINT_DOTS = [['coude', 51, 163, 5], ['poignet', 59, 219, 4.5], ['genou', 22, 299, 6.5], ['cheville', 20, 374, 5]];
 function bodyMapHtml() {
-  const F = 75, B = 225;
-  const attrs = (z, sd) => `data-spot="${z}|${sd}" role="button" tabindex="0" aria-label="${esc(ZONE_LABEL(z, sd))}" class="mz"`;
-  const piece = (cx, back) => (pc) => {
-    const sym = pc[0] === 'e' ? pc[7] : pc[3];
-    const sides = sym ? [[1, back ? 'gauche' : 'droit'], [-1, back ? 'droit' : 'gauche']] : [[1, '']];
-    return sides.map(([k, sd]) => {
-      if (pc[0] === 'p') return `<polygon ${attrs(pc[1], sd)} points="${pc[2].map(([x, y]) => `${(cx - k * x).toFixed(1)},${y}`).join(' ')}"/>`;
-      const [, z, x, y, rx, ry, rot] = pc; const px = cx - k * x;
-      return `<ellipse ${attrs(z, sd)} cx="${px.toFixed(1)}" cy="${y}" rx="${rx}" ry="${ry}" transform="rotate(${k * rot} ${px.toFixed(1)} ${y})"/>`;
-    }).join('');
-  };
-  const joint = (cx, back) => ([z, x, y]) => [[cx - x, back ? 'gauche' : 'droit'], [cx + x, back ? 'droit' : 'gauche']].map(([px, sd]) => `<circle data-spot="${z}|${sd}" role="button" tabindex="0" aria-label="${esc(ZONE_LABEL(z, sd))}" cx="${px}" cy="${y}" r="4.6" class="jz"/>`).join('');
-  return `<div class="bodymap" style="max-width:360px;margin:0 auto;width:100%;background:linear-gradient(#25262A,#18191C);border-radius:16px;padding:10px 6px 8px">
-    <svg viewBox="0 0 ${BODY_W} 336" role="group" aria-label="Touche les zones douloureuses sur le corps" style="width:100%;display:block">
-      <defs><radialGradient id="hot" cx="50%" cy="45%" r="65%"><stop offset="0" stop-color="#F7A23B"/><stop offset="1" stop-color="#E8590C"/></radialGradient></defs>
-      <style>.mz,.jz{cursor:pointer;outline:none;transition:fill .15s}.mz{fill:#3B3C41;stroke:#26272B;stroke-width:1}.jz{fill:#5A5D64;stroke:#26272B;stroke-width:1.5}.mz.on,.jz.on{fill:url(#hot)}</style>
-      ${silhouette(F)}${silhouette(B)}
-      <rect data-spot="nuque|" role="button" tabindex="0" aria-label="Nuque" x="${B - 6}" y="45" width="12" height="9" rx="3" class="mz"/>
-      ${FRONT.map(piece(F, false)).join('')}${BACK.map(piece(B, true)).join('')}
-      ${JOINT_DOTS.map(joint(F, false)).join('')}${JOINT_DOTS.filter((j) => j[0] !== 'hanche').map(joint(B, true)).join('')}
-      <text x="${F}" y="334" text-anchor="middle" font-size="10" fill="#A9ADB5">De face</text><text x="${B}" y="334" text-anchor="middle" font-size="10" fill="#A9ADB5">De dos</text>
+  const F = 82, B = 252;
+  const attrs = (z, sd) => `data-spot="${z}|${sd}" role="button" tabindex="0" aria-label="${esc(ZONE_LABEL(z, sd))}"`;
+  // De face, la moitié droite du dessin est le côté gauche de la personne ; de dos, c'est son côté droit.
+  const draw = (cx, back) => ([z, pts, sym]) => (sym ? [1, -1] : [1]).map((k) => {
+    const sd = sym ? ((k === 1) !== back ? 'gauche' : 'droit') : '';
+    return `<path ${attrs(z, sd)} class="mz" d="${blob(pts.map(([x, y]) => [cx + k * x, y]))}"/>`;
+  }).join('');
+  const joints = (cx, back) => JOINT_DOTS.map(([z, x, y, r]) => [1, -1].map((k) => `<circle ${attrs(z, (k === 1) !== back ? 'gauche' : 'droit')} class="jz" cx="${cx + k * x}" cy="${y}" r="${r}"/>`).join('')).join('');
+  const fig = (cx) => `<ellipse cx="${cx}" cy="32" rx="19" ry="25" class="sil"/><path d="${outlinePath(cx)}" class="sil"/>`;
+  return `<div class="bodymap" style="max-width:380px;margin:0 auto;width:100%;background:linear-gradient(#232428,#151619);border-radius:18px;padding:12px 6px 10px">
+    <svg viewBox="0 0 334 412" role="group" aria-label="Touche les zones douloureuses sur le corps" style="width:100%;display:block">
+      <defs><radialGradient id="hot" cx="50%" cy="45%" r="70%"><stop offset="0" stop-color="#F9A646"/><stop offset="1" stop-color="#E4540B"/></radialGradient></defs>
+      <style>.sil{fill:#1D1E22;stroke:#8B8F97;stroke-width:1.6;stroke-linejoin:round}.mz,.jz{cursor:pointer;outline:none;transition:fill .15s}.mz{fill:#46484E;stroke:#1D1E22;stroke-width:1.4}.jz{fill:#6B6F77;stroke:#1D1E22;stroke-width:1.5}.mz.on,.jz.on{fill:url(#hot)}</style>
+      ${fig(F)}${fig(B)}
+      ${FRONT.map(draw(F, false)).join('')}${BACK.map(draw(B, true)).join('')}
+      ${joints(F, false)}${joints(B, true)}
+      <text x="${F}" y="410" text-anchor="middle" font-size="11" fill="#A9ADB5">De face</text><text x="${B}" y="410" text-anchor="middle" font-size="11" fill="#A9ADB5">De dos</text>
     </svg>
-    <span class="small" style="display:block;text-align:center;color:#C9CDD4;margin-top:4px">Touche les muscles ou les articulations (ronds) qui font mal.</span></div>`;
+    <span class="small" style="display:block;text-align:center;color:#C9CDD4;margin-top:4px">Touche les muscles ou les articulations (ronds) qui font mal. De face, ta droite est à gauche du dessin.</span></div>`;
 }
 function readZones(root) {
   return [...root.querySelectorAll('.zone')].map((z) => ({

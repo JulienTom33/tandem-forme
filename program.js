@@ -25,15 +25,17 @@ export const ZONES = [
   ['biceps', 'Biceps'], ['triceps', 'Triceps'], ['coude', 'Coude'], ['avantbras', 'Avant-bras'], ['poignet', 'Poignet'],
   ['abdos', 'Abdominaux'], ['cotes', 'Côtes / obliques'], ['dos', 'Bas du dos'], ['fessiers', 'Fessiers'], ['hanche', 'Hanche'],
   ['quadriceps', 'Quadriceps (avant de la cuisse)'], ['ischios', 'Ischio-jambiers (arrière de la cuisse)'], ['genou', 'Genou'],
-  ['mollets', 'Mollet / tibia'], ['cheville', 'Cheville / pied'],
+  ['tibia', 'Tibia (avant de la jambe)'], ['mollets', 'Mollet'], ['cheville', 'Cheville / pied'],
 ];
 const ZONE_BASE = {
   trapezes: ['nuque'], pectoraux: ['epaule'], dorsaux: ['epaule', 'dos'], biceps: ['coude'], triceps: ['coude', 'epaule'], avantbras: ['poignet'],
-  abdos: ['dos'], fessiers: ['hanche'], quadriceps: ['genou'], ischios: ['hanche', 'dos'], mollets: ['cheville'],
+  abdos: ['dos'], fessiers: ['hanche'], quadriceps: ['genou'], ischios: ['hanche', 'dos'], mollets: ['cheville'], tibia: ['cheville'],
 };
 // Nature de la douleur.
-export const PAIN_NATURES = [['musculaire', 'Musculaire'], ['tendineuse', 'Tendineuse'], ['osseuse', 'Osseuse'], ['articulaire', 'Articulaire'], ['inconnue', 'Je ne sais pas']];
-const LOWER = ['dos', 'hanche', 'genou', 'cheville', 'fessiers', 'quadriceps', 'ischios', 'mollets'];
+export const PAIN_NATURES = [['musculaire', 'Musculaire'], ['tendineuse', 'Tendineuse'], ['osseuse', 'Osseuse'], ['articulaire', 'Articulaire'], ['nerveuse', 'Névralgie (nerf)'], ['inconnue', 'Je ne sais pas']];
+const LOWER = ['dos', 'hanche', 'genou', 'cheville', 'fessiers', 'quadriceps', 'ischios', 'mollets', 'tibia'];
+// Névralgie : on ménage aussi la racine du nerf (bas du dos pour une sciatique, cou et épaule pour une névralgie du bras).
+const NERVE_BASE = (zone) => (LOWER.includes(zone) ? ['dos', 'hanche'] : zone === 'cotes' || zone === 'abdos' ? ['cotes', 'dos'] : ['nuque', 'epaule']);
 // Degré de douleur de 1 à 5 (les anciennes intensités sont converties).
 export const PAIN_LEVELS = [
   [1, 'Gêne légère', 'On garde les exercices, sans les variantes plus dures pour cette zone.'],
@@ -49,8 +51,8 @@ export const maxPain = (member) => Math.max(0, ...zonesList(member).map(painLeve
 export const noImpact = (member) => zonesList(member).some((z) => LOWER.includes(z.zone) && (z.nature === 'osseuse' || painLevel(z) >= 4)) || maxPain(member) >= 5;
 // Zones dont on retire les exercices à risque (à partir du degré 2) ; avec all, aussi les gênes légères.
 function baseZones(member, all = false) {
-  const zs = zonesList(member).filter((z) => all || painLevel(z) >= 2).map((z) => z.zone);
-  return [...new Set(zs.flatMap((z) => [z, ...(ZONE_BASE[z] || [])]))];
+  const zs = zonesList(member).filter((z) => all || painLevel(z) >= 2);
+  return [...new Set(zs.flatMap((z) => [z.zone, ...(ZONE_BASE[z.zone] || []), ...(z.nature === 'nerveuse' ? NERVE_BASE(z.zone) : [])]))];
 }
 export const ZONE_TYPES = [['douleur', 'Douleur actuelle'], ['blessure', 'Blessure récente'], ['chronique', 'Gêne ancienne / chronique'], ['operation', 'Opération'], ['autre', 'Autre']];
 
