@@ -501,8 +501,7 @@ const FRONT = [
   ['quadriceps', [[30, 216], [36, 222], [36, 251], [32, 280], [27, 284], [27, 255]], true],
   ['quadriceps', [[20, 219], [28, 219], [29, 251], [26, 280], [21, 284], [19, 252]], true],
   ['quadriceps', [[14, 263], [20, 270], [21, 286], [15, 288], [12, 278]], true],
-  ['tibia', [[21, 311], [28, 314], [28, 340], [25, 360], [21, 360], [20, 336]], true],
-  ['mollets', [[30, 316], [33, 330], [31, 350], [29, 347], [29, 330]], true],
+  ['tibia', [[17, 310], [29, 313], [31, 336], [27, 360], [19, 361], [16, 336]], true],
 ];
 const BACK = [
   ['nuque', [[-6, 60], [6, 60], [8, 70], [0, 75], [-8, 70]], false],
@@ -574,6 +573,8 @@ function bindZones(root) {
       else { box.insertAdjacentHTML('beforeend', zoneRow({ zone: z, side, type: 'douleur', level: 3, nature: JOINTS.includes(z) && z !== 'dos' && z !== 'nuque' ? '' : 'musculaire' })); box.lastElementChild.scrollIntoView({ behavior: 'smooth', block: 'nearest' }); }
     }
     refreshBodyMap(root);
+    const on = g.classList.contains('on');
+    toast(`${ZONE_LABEL(z, side)} : ${on ? 'ajouté' : 'retiré'}`);
   };
   root.querySelectorAll('[data-spot]').forEach((g) => { g.onclick = () => pick(g); g.onkeydown = (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); pick(g); } }; });
   box.addEventListener('click', (e) => {
