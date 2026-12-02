@@ -18,11 +18,29 @@ export const ALLERGENS = [
 export const DIETS = [
   ['vegetarien', 'Végétarien'], ['pescetarien', 'Pescétarien'], ['sans_porc', 'Sans porc'], ['sans_lactose', 'Sans lactose'],
 ];
+// Zones du corps : articulations et groupes musculaires. Chaque muscle renvoie aux zones « de base »
+// dont les exercices à risque sont retirés (ex. pectoraux → épaule, ischios → hanche et bas du dos).
 export const ZONES = [
-  ['nuque', 'Nuque / cervicales'], ['epaule', 'Épaule'], ['coude', 'Coude'], ['poignet', 'Poignet'],
-  ['dos', 'Bas du dos'], ['cotes', 'Côtes / intercostaux'], ['hanche', 'Hanche'], ['genou', 'Genou'], ['cheville', 'Cheville'],
+  ['nuque', 'Nuque / cervicales'], ['trapezes', 'Trapèzes'], ['epaule', 'Épaule'], ['pectoraux', 'Pectoraux'], ['dorsaux', 'Dorsaux'],
+  ['biceps', 'Biceps'], ['triceps', 'Triceps'], ['coude', 'Coude'], ['avantbras', 'Avant-bras'], ['poignet', 'Poignet'],
+  ['abdos', 'Abdominaux'], ['cotes', 'Côtes / obliques'], ['dos', 'Bas du dos'], ['fessiers', 'Fessiers'], ['hanche', 'Hanche'],
+  ['quadriceps', 'Quadriceps (avant de la cuisse)'], ['ischios', 'Ischio-jambiers (arrière de la cuisse)'], ['genou', 'Genou'],
+  ['mollets', 'Mollet / tibia'], ['cheville', 'Cheville / pied'],
 ];
-export const ZONE_TYPES = [['douleur', 'Douleur'], ['tendinite', 'Tendinite'], ['blessure', 'Blessure'], ['operation', 'Opération'], ['autre', 'Autre']];
+const ZONE_BASE = {
+  trapezes: ['nuque'], pectoraux: ['epaule'], dorsaux: ['epaule', 'dos'], biceps: ['coude'], triceps: ['coude', 'epaule'], avantbras: ['poignet'],
+  abdos: ['dos'], fessiers: ['hanche'], quadriceps: ['genou'], ischios: ['hanche', 'dos'], mollets: ['cheville'],
+};
+// Nature de la douleur.
+export const PAIN_NATURES = [['musculaire', 'Musculaire'], ['tendineuse', 'Tendineuse'], ['osseuse', 'Osseuse'], ['articulaire', 'Articulaire'], ['inconnue', 'Je ne sais pas']];
+const LOWER = ['dos', 'hanche', 'genou', 'cheville', 'fessiers', 'quadriceps', 'ischios', 'mollets'];
+// Douleur osseuse au bas du corps : plus d'impacts (course, sauts).
+export const noImpact = (member) => ((member?.health && member.health.zones) || []).some((z) => z.nature === 'osseuse' && LOWER.includes(z.zone));
+function baseZones(member) {
+  const zs = ((member?.health && member.health.zones) || []).map((z) => z.zone);
+  return [...new Set(zs.flatMap((z) => [z, ...(ZONE_BASE[z] || [])]))];
+}
+export const ZONE_TYPES = [['douleur', 'Douleur actuelle'], ['blessure', 'Blessure récente'], ['chronique', 'Gêne ancienne / chronique'], ['operation', 'Opération'], ['autre', 'Autre']];
 
 export const EQUIPMENT = [
   ['Cardio', [['velo', 'Vélo d\'appartement'], ['tapis_course', 'Tapis de course'], ['rameur', 'Rameur'], ['elliptique', 'Elliptique'], ['corde', 'Corde à sauter'], ['marche', 'Marche dehors'], ['course', 'Course dehors']]],
@@ -75,11 +93,11 @@ export function hash(str) {
 // Un exercice convient-il à cette personne (ses zones fragiles) ?
 export function allowedFor(name, member) {
   const e = EX.find((x) => x.n === name); if (!e) return true;
-  const zones = ((member?.health && member.health.zones) || []).map((z) => z.zone);
+  const zones = baseZones(member);
   return !e.avoid.some((z) => zones.includes(z));
 }
 function zonesOf(member) {
-  return ((member.health && member.health.zones) || []).map((z) => z.zone);
+  return baseZones(member);
 }
 
 function pickExercises(member, eqSet, groups, seed, count) {
@@ -148,7 +166,8 @@ export function generatePlan(settings, members) {
     const reps = ['10 à 12', '12', '12 à 15'][phase];
     const week = Array.from({ length: 7 }, () => []);
     for (const m of members) {
-      const { eq, hasBike, canRun, canWalk } = equipmentOf(settings, m);
+      const { eq, hasBike, canWalk } = equipmentOf(settings, m);
+      const canRun = equipmentOf(settings, m).canRun && !noImpact(m);
       const av = availOf(m); const M = av.minutes;
       const chosen = spread(av.days, av.sessions);
       const kinds = ROTATION[chosen.length] || ROTATION[4];
@@ -300,9 +319,9 @@ const VARIANTS = {
   'Gainage latéral sur les genoux': [[3, 'Gainage latéral', ['epaule', 'cotes']]],
 };
 export function variantFor(name, level, member) {
-  const zones = ((member?.health && member.health.zones) || []).map((z) => z.zone);
+  const zones = baseZones(member);
   let out = name;
-  for (const [lvl, v, avoid] of VARIANTS[name] || []) if (level >= lvl && !avoid.some((z) => zones.includes(z))) out = v;
+  for (const [lvl, v, avoid] of VARIANTS[name] || []) if (level >= lvl && !avoid.some((z) => zones.includes(z)) && !(noImpact(member) && /saut/i.test(v))) out = v;
   return out;
 }
 

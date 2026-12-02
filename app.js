@@ -2,7 +2,7 @@ import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.49.4';
 import {
   COLORS, colorHex, ALLERGENS, DIETS, ZONES, ZONE_TYPES, EQUIPMENT,
   iso, parseDay, addDays, mondayOf, generatePlan, eligibleRecipes, mealChoices, courseChoices,
-  WEEKDAYS, availOf, allowedFor, LEVELS, LEVEL_QUESTIONS, RUN_QUESTION, runLabel, levelFromAnswers, levelOf, sessionText, variantFor, holdSeconds, weekLoad, SOURCES, equipmentOf,
+  WEEKDAYS, availOf, allowedFor, LEVELS, LEVEL_QUESTIONS, RUN_QUESTION, runLabel, levelFromAnswers, levelOf, sessionText, variantFor, holdSeconds, weekLoad, SOURCES, equipmentOf, PAIN_NATURES,
 } from './program.js';
 import { EXERCISES, SESSIONS, GAINAGE, videoUrl } from './exercises.js';
 import { animSvg, hasAnim, startAnims } from './animations.js';
@@ -424,44 +424,91 @@ function profileForm(m, takenColor) {
   </div>`;
 }
 const ZONE_LABEL = (z, side) => `${(ZONES.find((x) => x[0] === z) || [z, z])[1]}${side === 'gauche' ? ' gauche' : side === 'droit' ? ' droit' : side === 'deux' ? ' (les deux)' : ''}`;
+const JOINTS = ['nuque', 'epaule', 'coude', 'poignet', 'dos', 'hanche', 'genou', 'cheville'];
 function zoneRow(z = {}) {
-  return `<div class="card zone" style="margin-bottom:8px;border-left:4px solid var(--danger)">
+  const nature = z.nature || (z.type === 'tendinite' ? 'tendineuse' : JOINTS.includes(z.zone) ? '' : 'musculaire');
+  return `<div class="card zone" style="margin-bottom:8px;border-left:4px solid #F26B1D">
     <div class="row between"><b>${esc(ZONE_LABEL(z.zone || ZONES[0][0], z.side))}</b><button type="button" class="link" data-rmzone style="color:var(--danger)">Retirer</button></div>
+    <span class="small" style="font-weight:600">C'est une douleur…</span>
+    <div class="chips" data-nature>${PAIN_NATURES.map(([v, l]) => `<button type="button" class="chip" data-v="${v}" aria-pressed="${nature === v}">${l}</button>`).join('')}</div>
+    <input type="hidden" name="z_nature" value="${esc(nature)}">
+    <span class="small muted" data-nhint>${natureHint(nature)}</span>
     <div class="grid2"><label>Zone<select name="z_zone">${ZONES.map(([v, l]) => `<option value="${v}" ${z.zone === v ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
     <label>Côté<select name="z_side">${[['', '—'], ['gauche', 'Gauche'], ['droit', 'Droit'], ['deux', 'Les deux']].map(([v, l]) => `<option value="${v}" ${z.side === v ? 'selected' : ''}>${l}</option>`).join('')}</select></label></div>
-    <div class="grid2"><label>Type<select name="z_type">${ZONE_TYPES.map(([v, l]) => `<option value="${v}" ${z.type === v ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
+    <div class="grid2"><label>Situation<select name="z_type">${ZONE_TYPES.map(([v, l]) => `<option value="${v}" ${z.type === v ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
     <label>Intensité<select name="z_int">${[['legere', 'Légère'], ['moderee', 'Modérée'], ['forte', 'Forte']].map(([v, l]) => `<option value="${v}" ${(z.intensity || 'moderee') === v ? 'selected' : ''}>${l}</option>`).join('')}</select></label></div>
     <label>Mouvements à éviter (facultatif)<input name="z_avoid" value="${esc(z.avoid)}" placeholder="ex. bras au-dessus de la tête"></label></div>`;
 }
-// Silhouette de face et de dos ; chaque point est une zone (de face, ta droite est à gauche du dessin).
-const BODY_SPOTS = [
-  ['epaule', 'droit', 31, 47], ['epaule', 'gauche', 69, 47], ['coude', 'droit', 23, 84], ['coude', 'gauche', 77, 84],
-  ['poignet', 'droit', 18, 114], ['poignet', 'gauche', 82, 114], ['cotes', 'droit', 41, 74], ['cotes', 'gauche', 59, 74],
-  ['hanche', 'droit', 39, 114], ['hanche', 'gauche', 61, 114], ['genou', 'droit', 41, 163], ['genou', 'gauche', 59, 163],
-  ['cheville', 'droit', 41, 207], ['cheville', 'gauche', 59, 207],
-  ['nuque', '', 160, 36], ['epaule', 'gauche', 141, 47], ['epaule', 'droit', 179, 47], ['dos', '', 160, 100],
-  ['hanche', 'gauche', 149, 116], ['hanche', 'droit', 171, 116],
-];
-function bodyFigure(cx) {
-  const g = '#DCE0E7';
-  return `<circle cx="${cx}" cy="17" r="11" fill="${g}"/><rect x="${cx - 4}" y="26" width="8" height="10" fill="${g}"/>
-    <path d="M${cx - 20} 42 Q${cx} 36 ${cx + 20} 42 L${cx + 15} 98 L${cx + 17} 122 L${cx - 17} 122 L${cx - 15} 98 Z" fill="${g}"/>
-    ${[-1, 1].map((k) => `<polyline points="${cx + 20 * k},45 ${cx + 27 * k},84 ${cx + 32 * k},114" fill="none" stroke="${g}" stroke-width="9" stroke-linecap="round" stroke-linejoin="round"/>
-    <polyline points="${cx + 9 * k},120 ${cx + 9 * k},163 ${cx + 9 * k},212" fill="none" stroke="${g}" stroke-width="12" stroke-linecap="round"/>`).join('')}`;
+function natureHint(n) {
+  return {
+    musculaire: 'Courbature, contracture, élongation : on ménage le muscle, les exercices qui le sollicitent fort sont retirés.',
+    tendineuse: 'Tendinite, douleur près de l\'articulation à l\'effort : on évite les répétitions qui tirent sur le tendon. À faire voir si ça dure plus de 2 semaines.',
+    osseuse: 'Douleur précise sur l\'os, qui augmente avec les chocs : plus de course ni de sauts pour le bas du corps. Consulte un médecin pour écarter une fracture de fatigue.',
+    articulaire: 'Douleur dans l\'articulation (genou, épaule…) : on évite les mouvements à risque pour elle.',
+    inconnue: 'Pas grave : on retire les exercices à risque pour cette zone. Si la douleur est vive ou dure, demande l\'avis d\'un médecin.',
+  }[n] || 'Choisis la nature de la douleur si tu la connais.';
 }
+// Carte du corps : silhouette de face et de dos avec les groupes musculaires et les articulations.
+// De face, la droite de la personne est à gauche du dessin ; de dos, c'est l'inverse.
+const BODY_W = 300;
+function half(cx, pts, mirror) { return pts.map(([x, y]) => `${(cx + (mirror ? -x : x)).toFixed(1)},${y}`); }
+const OUTLINE = [[7, 50], [13, 57], [33, 63], [43, 71], [47, 90], [49, 114], [52, 139], [56, 166], [58, 181], [52, 184], [47, 170], [42, 142], [36, 118], [32, 97], [30, 118], [28, 145], [31, 165], [30, 200], [27, 228], [24, 262], [21, 300], [26, 318], [9, 320], [10, 300], [11, 262], [12, 228], [8, 190], [2, 172]];
+function silhouette(cx) {
+  const r = half(cx, OUTLINE, false); const l = half(cx, OUTLINE, true).reverse();
+  return `<ellipse cx="${cx}" cy="29" rx="15" ry="19" fill="#202125" stroke="#6B6E75" stroke-width="1.5"/>
+    <polygon points="${[...r, `${cx},172`, ...l].join(' ')}" fill="#202125" stroke="#6B6E75" stroke-width="1.5" stroke-linejoin="round"/>`;
+}
+// Muscles : ['e', zone, x, y, rx, ry, rotation, symétrique] (ellipse) ou ['p', zone, [[x, y]…], symétrique] (forme libre).
+// x est mesuré depuis l'axe du corps, vers la gauche du dessin.
+const FRONT = [
+  ['e', 'epaule', 37, 73, 9.5, 10.5, 25, true], ['e', 'pectoraux', 14, 81, 13, 10, -8, true],
+  ['e', 'biceps', 40, 99, 5.5, 13, -8, true], ['e', 'avantbras', 45, 131, 5.5, 10, -12, true], ['e', 'avantbras', 49, 150, 4, 9, -10, true],
+  ...[100, 114, 128].flatMap((y) => [['e', 'abdos', 6, y, 5.2, 6, 0, false], ['e', 'abdos', -6, y, 5.2, 6, 0, false]]), ['e', 'abdos', 0, 146, 7, 8, 0, false],
+  ['e', 'cotes', 20, 112, 4.5, 9, 10, true], ['e', 'cotes', 21, 132, 4.5, 9, 5, true],
+  ['e', 'hanche', 6, 188, 3.8, 17, -6, true],
+  ['e', 'quadriceps', 22, 192, 6, 24, 8, true], ['e', 'quadriceps', 14, 196, 5.5, 25, -2, true], ['e', 'quadriceps', 14, 219, 5.5, 7, 0, true],
+  ['e', 'mollets', 20, 262, 4.2, 19, 4, true], ['e', 'mollets', 13.5, 262, 3.5, 16, 0, true],
+];
+const BACK = [
+  ['p', 'trapezes', [[0, 52], [8, 58], [25, 68], [13, 80], [5, 100], [0, 106], [-5, 100], [-13, 80], [-25, 68], [-8, 58]], false],
+  ['e', 'epaule', 37, 73, 9.5, 10.5, 25, true], ['e', 'triceps', 41, 99, 5.5, 13, -8, true],
+  ['e', 'avantbras', 45, 131, 5.5, 10, -12, true], ['e', 'avantbras', 49, 150, 4, 9, -10, true],
+  ['p', 'dorsaux', [[14, 84], [29, 88], [28, 108], [19, 126], [9, 120], [8, 104]], true],
+  ['e', 'dos', 5.5, 136, 5, 11, 0, false], ['e', 'dos', -5.5, 136, 5, 11, 0, false],
+  ['e', 'fessiers', 12, 168, 12, 12.5, 0, true],
+  ['e', 'ischios', 21, 206, 5.5, 24, 6, true], ['e', 'ischios', 12.5, 208, 5.5, 24, -3, true],
+  ['e', 'mollets', 20, 257, 6.5, 17, 4, true], ['e', 'mollets', 13, 257, 6, 16, -4, true],
+];
+const JOINT_DOTS = [['coude', 42, 118], ['poignet', 53, 163], ['hanche', 28, 163], ['genou', 19, 230], ['cheville', 17, 302]];
 function bodyMapHtml() {
-  return `<div class="bodymap" style="max-width:340px;margin:0 auto;width:100%">
-    <svg viewBox="0 0 210 238" role="group" aria-label="Choisis les zones douloureuses sur le corps" style="width:100%;display:block">
-      ${bodyFigure(50)}${bodyFigure(160)}
-      <text x="50" y="234" text-anchor="middle" font-size="10" fill="#5E6573">De face</text><text x="160" y="234" text-anchor="middle" font-size="10" fill="#5E6573">De dos</text>
-      ${BODY_SPOTS.map(([z, side, x, y]) => `<g data-spot="${z}|${side}" role="button" tabindex="0" aria-label="${esc(ZONE_LABEL(z, side))}" style="cursor:pointer"><circle cx="${x}" cy="${y}" r="13" fill="transparent"/><circle class="dot" cx="${x}" cy="${y}" r="6.5" fill="#fff" stroke="#A9B0BC" stroke-width="2"/></g>`).join('')}
+  const F = 75, B = 225;
+  const attrs = (z, sd) => `data-spot="${z}|${sd}" role="button" tabindex="0" aria-label="${esc(ZONE_LABEL(z, sd))}" class="mz"`;
+  const piece = (cx, back) => (pc) => {
+    const sym = pc[0] === 'e' ? pc[7] : pc[3];
+    const sides = sym ? [[1, back ? 'gauche' : 'droit'], [-1, back ? 'droit' : 'gauche']] : [[1, '']];
+    return sides.map(([k, sd]) => {
+      if (pc[0] === 'p') return `<polygon ${attrs(pc[1], sd)} points="${pc[2].map(([x, y]) => `${(cx - k * x).toFixed(1)},${y}`).join(' ')}"/>`;
+      const [, z, x, y, rx, ry, rot] = pc; const px = cx - k * x;
+      return `<ellipse ${attrs(z, sd)} cx="${px.toFixed(1)}" cy="${y}" rx="${rx}" ry="${ry}" transform="rotate(${k * rot} ${px.toFixed(1)} ${y})"/>`;
+    }).join('');
+  };
+  const joint = (cx, back) => ([z, x, y]) => [[cx - x, back ? 'gauche' : 'droit'], [cx + x, back ? 'droit' : 'gauche']].map(([px, sd]) => `<circle data-spot="${z}|${sd}" role="button" tabindex="0" aria-label="${esc(ZONE_LABEL(z, sd))}" cx="${px}" cy="${y}" r="4.6" class="jz"/>`).join('');
+  return `<div class="bodymap" style="max-width:360px;margin:0 auto;width:100%;background:linear-gradient(#25262A,#18191C);border-radius:16px;padding:10px 6px 8px">
+    <svg viewBox="0 0 ${BODY_W} 336" role="group" aria-label="Touche les zones douloureuses sur le corps" style="width:100%;display:block">
+      <defs><radialGradient id="hot" cx="50%" cy="45%" r="65%"><stop offset="0" stop-color="#F7A23B"/><stop offset="1" stop-color="#E8590C"/></radialGradient></defs>
+      <style>.mz,.jz{cursor:pointer;outline:none;transition:fill .15s}.mz{fill:#3B3C41;stroke:#26272B;stroke-width:1}.jz{fill:#5A5D64;stroke:#26272B;stroke-width:1.5}.mz.on,.jz.on{fill:url(#hot)}</style>
+      ${silhouette(F)}${silhouette(B)}
+      <rect data-spot="nuque|" role="button" tabindex="0" aria-label="Nuque" x="${B - 6}" y="45" width="12" height="9" rx="3" class="mz"/>
+      ${FRONT.map(piece(F, false)).join('')}${BACK.map(piece(B, true)).join('')}
+      ${JOINT_DOTS.map(joint(F, false)).join('')}${JOINT_DOTS.filter((j) => j[0] !== 'hanche').map(joint(B, true)).join('')}
+      <text x="${F}" y="334" text-anchor="middle" font-size="10" fill="#A9ADB5">De face</text><text x="${B}" y="334" text-anchor="middle" font-size="10" fill="#A9ADB5">De dos</text>
     </svg>
-    <span class="small muted" style="display:block;text-align:center">Touche un point : il passe en rouge. De face, ta droite est à gauche du dessin.</span></div>`;
+    <span class="small" style="display:block;text-align:center;color:#C9CDD4;margin-top:4px">Touche les muscles ou les articulations (ronds) qui font mal.</span></div>`;
 }
 function readZones(root) {
   return [...root.querySelectorAll('.zone')].map((z) => ({
     zone: z.querySelector('[name=z_zone]').value, side: z.querySelector('[name=z_side]').value,
-    type: z.querySelector('[name=z_type]').value, intensity: z.querySelector('[name=z_int]').value,
+    type: z.querySelector('[name=z_type]').value, intensity: z.querySelector('[name=z_int]').value, nature: z.querySelector('[name=z_nature]').value || null,
     avoid: z.querySelector('[name=z_avoid]').value.trim(),
   }));
 }
@@ -470,7 +517,7 @@ function refreshBodyMap(root) {
   root.querySelectorAll('[data-spot]').forEach((g) => {
     const [z, side] = g.dataset.spot.split('|');
     const on = zs.some((x) => x.zone === z && (!side || !x.side || x.side === side || x.side === 'deux'));
-    const dot = g.querySelector('.dot'); dot.setAttribute('fill', on ? 'var(--danger)' : '#fff'); dot.setAttribute('stroke', on ? 'var(--danger)' : '#A9B0BC'); dot.setAttribute('r', on ? 8 : 6.5);
+    g.classList.toggle('on', on);
   });
   root.querySelectorAll('.zone').forEach((row) => { row.querySelector('b').textContent = ZONE_LABEL(row.querySelector('[name=z_zone]').value, row.querySelector('[name=z_side]').value); });
 }
@@ -487,12 +534,16 @@ function bindZones(root) {
     } else {
       const other = rows.find((r) => r.querySelector('[name=z_zone]').value === z && side && r.querySelector('[name=z_side]').value !== side);
       if (other) other.querySelector('[name=z_side]').value = 'deux';
-      else { box.insertAdjacentHTML('beforeend', zoneRow({ zone: z, side, type: 'douleur', intensity: 'moderee' })); box.lastElementChild.scrollIntoView({ behavior: 'smooth', block: 'nearest' }); }
+      else { box.insertAdjacentHTML('beforeend', zoneRow({ zone: z, side, type: 'douleur', intensity: 'moderee', nature: JOINTS.includes(z) && z !== 'dos' && z !== 'nuque' ? '' : 'musculaire' })); box.lastElementChild.scrollIntoView({ behavior: 'smooth', block: 'nearest' }); }
     }
     refreshBodyMap(root);
   };
-  root.querySelectorAll('[data-spot]').forEach((g) => { g.style.outline = 'none'; g.onclick = () => pick(g); g.onkeydown = (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); pick(g); } }; });
-  box.addEventListener('click', (e) => { if (e.target.matches('[data-rmzone]')) { e.target.closest('.zone').remove(); refreshBodyMap(root); } });
+  root.querySelectorAll('[data-spot]').forEach((g) => { g.onclick = () => pick(g); g.onkeydown = (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); pick(g); } }; });
+  box.addEventListener('click', (e) => {
+    if (e.target.matches('[data-rmzone]')) { e.target.closest('.zone').remove(); refreshBodyMap(root); }
+    const n = e.target.closest('[data-nature] .chip');
+    if (n) { const row = n.closest('.zone'); row.querySelectorAll('[data-nature] .chip').forEach((x) => x.setAttribute('aria-pressed', x === n)); row.querySelector('[name=z_nature]').value = n.dataset.v; row.querySelector('[data-nhint]').textContent = natureHint(n.dataset.v); }
+  });
   box.addEventListener('change', () => refreshBodyMap(root));
   refreshBodyMap(root);
 }
