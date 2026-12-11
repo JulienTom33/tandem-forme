@@ -59,7 +59,8 @@ const frac = (v) => {
   const s = (Math.round(v * 4) / 4).toString().replace('.', ',');
   return s.replace(/^0,5$/, '½').replace(/^0,25$/, '¼').replace(/^0,75$/, '¾').replace(/,5$/, ' ½').replace(/,25$/, ' ¼').replace(/,75$/, ' ¾');
 };
-const elide = (name) => (/^[aeiouyhéèêâîôœ]/i.test(name) ? `d'${name}` : `de ${name}`);
+// Élision devant voyelle ou h muet (huile, herbes), pas devant h aspiré (haricots, hachis).
+const elide = (name) => (/^([aeiouyéèêâîôœ]|h(uile|erbe|uître|abitude))/i.test(name) ? `d'${name}` : `de ${name}`);
 const plural = (w) => (/[sxz]$/.test(w) ? w : /(eau|au|eu)$/.test(w) ? `${w}x` : `${w}s`);
 const UNIT_LABEL = { boite: 'boîte', gousse: 'gousse', tranche: 'tranche', branche: 'branche', sachet: 'sachet', pot: 'pot', brique: 'brique', botte: 'botte', poignee: 'poignée', pincee: 'pincée', feuille: 'feuille', brin: 'brin' };
 

@@ -37,6 +37,7 @@ function demoBanner() {
   };
   document.body.appendChild(bar);
   document.body.style.paddingTop = `${bar.offsetHeight}px`;
+  document.documentElement.style.setProperty('--demo-h', `${bar.offsetHeight}px`);
 }
 
 const $app = document.getElementById('app');
@@ -2198,12 +2199,16 @@ function reviewChanges(ans) {
 function reviewSummary(week, ans) {
   const changes = reviewChanges(ans);
   const real = changes.filter((c) => c.id !== 'info');
+  const ICON = { level: (c) => (c.to > levelOf(S.me) ? '📈' : '📉'), minutes: () => '⏱️', sessions: () => '📅', run: () => '🏃', exclude: () => '🔁', include: () => '↩️', zones: () => '🩹' };
+  const split = (t) => { const i = t.indexOf(' : '); return i > 0 && i < 60 ? [t.slice(0, i), t.slice(i + 3)] : [t, '']; };
+  const nextMenus = menuDays(menuWeek()).length > 0;
   openModal(`<h2>Ce qui va changer</h2>
-    ${real.length ? `<span class="small muted">Décoche ce que tu ne veux pas. Ça s'applique à tes séances à partir de lundi.</span>` : '<div class="notice">Tout roule : on continue comme ça 👍</div>'}
-    ${changes.map((c, i) => c.id === 'info' ? `<span class="small">${esc(c.txt)}</span>` : `<label style="display:flex;flex-direction:row;gap:10px;align-items:flex-start"><input type="checkbox" data-ch="${i}" checked style="width:22px;height:22px;flex:none"><span class="small">${esc(c.txt)}</span></label>`).join('')}
-    <button class="btn" id="rvApply">${real.length ? 'Appliquer' : 'Enregistrer le point'}</button>
-    <span class="small muted" style="text-align:center">Ensuite : les menus de la semaine à venir et la liste de courses.</span>
-    <button class="btn ghost" id="rvBack">Revenir aux questions</button>`, (root) => {
+    <span class="small muted">${real.length ? 'Désactive ce que tu ne veux pas. Ça s\'applique à tes séances à partir de lundi.' : 'Rien à changer cette semaine.'}</span>
+    ${real.length ? `<div class="changes">${changes.map((c, i) => { if (c.id === 'info') return ''; const [t, d] = split(c.txt); return `<label class="change"><span class="ic" aria-hidden="true">${(ICON[c.id] || (() => '✳️'))(c)}</span><span class="tx"><b>${esc(t)}</b>${d ? esc(d) : ''}</span><input type="checkbox" class="switch" data-ch="${i}" checked aria-label="${esc(t)}"></label>`; }).join('')}</div>` : '<div class="notice">Tout roule : on continue comme ça 👍</div>'}
+    ${changes.filter((c) => c.id === 'info').map((c) => `<span class="small muted">${esc(c.txt)}</span>`).join('')}
+    ${nextMenus ? '<div class="next-hint"><span style="font-size:22px" aria-hidden="true">🍽️</span><span><b>Ensuite : les menus de la semaine</b><br><span class="muted">Choisissez vos repas, la liste de courses se fait toute seule.</span></span></div>' : ''}
+    <button class="btn" id="rvApply">${real.length ? 'Appliquer' : 'Enregistrer le point'}${nextMenus ? ' et choisir les menus' : ''}</button>
+    <button class="link" id="rvBack" style="align-self:center;padding:6px">‹ Revenir aux questions</button>`, (root) => {
     root.querySelector('#rvBack').onclick = () => reviewModal(week);
     root.querySelector('#rvApply').onclick = async (e) => {
       e.target.disabled = true;
@@ -2243,61 +2248,72 @@ function menuPools() {
   const all = eligibleRecipes(S.recipes, S.allergenMap, [S.me, S.partner].filter(Boolean));
   return { plat: all.filter((r) => (r.course || 'plat') === 'plat'), entree: all.filter((r) => r.course === 'entree'), dessert: all.filter((r) => r.course === 'dessert') };
 }
-async function weekMenusModal(week = menuWeek(), fromReview = false) {
+// Écran plein : en-tête et pied fixes, contenu qui défile.
+function openFull(onMount) {
+  openModal('<div class="fs"></div>', (sheet) => { sheet.classList.add('full'); sheet.querySelector('.sheet-bar')?.remove(); onMount(sheet.querySelector('.fs')); });
+}
+async function weekMenusModal(week = menuWeek(), fromReview = false, startDay = null) {
   const days = menuDays(week);
   if (!days.length) return;
   const pools = menuPools();
-  const seeds = {}; const openDays = new Set([days[0]]);
+  const seeds = {}; const openExtras = new Set();
+  let cur = startDay && days.includes(startDay) ? startDay : days[0];
   let meals = [];
   const load = async () => {
     const { data, error } = await sb.from('meals').select('*').eq('tandem_id', S.me.tandem_id).gte('day', days[0]).lte('day', days[days.length - 1]);
     if (error) throw error;
     meals = data || [];
   };
-  const recipeName = (id) => S.recipes.find((x) => x.id === id)?.name || '';
-  const slotLabel = (m) => !m ? null : m.status === 'remplace' ? m.eaten_text : m.status === 'saute' ? 'pas de repas à prévoir' : recipeName(m.recipe_id);
+  const seedOf = (k) => (seeds[k] ? `#${seeds[k]}` : '');
+  const meta = (r) => [r.minutes ? `${r.minutes} min` : '', r.kcal_portion ? `~${r.kcal_portion} kcal` : '', r.lunchbox ? 'gamelle' : '', r.is_treat ? 'plaisir' : ''].filter(Boolean).join(' · ');
   const slotHtml = (d, slot) => {
-    const m = mealRow(meals, d, slot);
-    const k = `${d}|${slot}`;
-    const choices = mealChoices(pools.plat, d, slot, seeds[k] ? `#${seeds[k]}` : '');
+    const m = mealRow(meals, d, slot); const k = `${d}|${slot}`;
+    const choices = mealChoices(pools.plat, d, slot, seedOf(k));
     if (m?.recipe_id && !choices.some((c) => c.id === m.recipe_id)) { const r = S.recipes.find((x) => x.id === m.recipe_id); if (r) { choices.unshift(r); choices.length = Math.min(choices.length, 3); } }
+    const friday = parseDay(d).getDay() === 5;
+    const hint = slot === 'midi' ? 'Des plats qui se transportent en gamelle' : friday ? 'Vendredi soir : plaisir fait maison' : 'Léger et rapide';
+    const skipped = m?.status === 'saute';
+    const extraOpen = openExtras.has(k) || EXTRA.some(([c]) => mealRow(meals, d, `${slot}_${c}`));
     const extras = EXTRA.map(([c, lab]) => {
       const key = `${slot}_${c}`; const x = mealRow(meals, d, key);
-      const opts = courseChoices(pools[c], d, key, seeds[`${d}|${key}`] ? `#${seeds[`${d}|${key}`]}` : '');
+      const opts = courseChoices(pools[c], d, key, seedOf(`${d}|${key}`));
       if (x?.recipe_id && !opts.some((o) => o.id === x.recipe_id)) { const r = S.recipes.find((y) => y.id === x.recipe_id); if (r) opts.unshift(r); }
-      return `<div style="display:flex;flex-direction:column;gap:6px"><span class="small" style="font-weight:600">${lab} <span class="muted" style="font-weight:400">· facultatif</span></span>
-        <div style="display:flex;flex-wrap:wrap;gap:6px">${opts.slice(0, 3).map((r) => `<button type="button" class="chip chip-long" data-wx="${d}|${key}|${r.id}" aria-pressed="${x?.recipe_id === r.id}">${esc(r.name)}${r.kcal_portion ? ` <span class="muted">~${r.kcal_portion} kcal</span>` : ''}</button>`).join('') || '<span class="small muted">Rien de compatible avec vos allergies.</span>'}
-        ${opts.length ? `<button type="button" class="link small" data-wmore="${d}|${key}" style="text-align:left">Autres idées</button>` : ''}</div></div>`;
+      return `<div style="display:flex;flex-direction:column;gap:8px"><div class="row between"><b class="small">${lab}</b>${opts.length ? `<button type="button" class="link small" data-wmore="${d}|${key}">↻ Autres idées</button>` : ''}</div>
+        <div class="chips">${opts.slice(0, 3).map((r) => `<button type="button" class="chip chip-long" data-wx="${d}|${key}|${r.id}" aria-pressed="${x?.recipe_id === r.id}">${esc(r.name)}${r.kcal_portion ? ` <span class="muted">~${r.kcal_portion} kcal</span>` : ''}</button>`).join('') || '<span class="small muted">Rien de compatible avec vos allergies.</span>'}</div></div>`;
     }).join('');
-    const hasExtra = EXTRA.some(([c]) => mealRow(meals, d, `${slot}_${c}`));
-    return `<div style="display:flex;flex-direction:column;gap:8px">
-      <div class="row between"><b>${slot === 'midi' ? 'Midi' : 'Soir'}</b>${m && m.status !== 'choisi' ? `<span class="pill ${m.status === 'fait' ? 'ok' : ''}">${{ fait: 'Fait', remplace: 'Autre chose', saute: 'Pas de repas' }[m.status]}</span>` : ''}</div>
-      ${m && m.status === 'remplace' ? `<span class="small muted">Prévu : ${esc(m.eaten_text)}</span>` : ''}
-      ${choices.map((r) => `<button type="button" class="choice" data-wpick="${d}|${slot}|${r.id}" aria-pressed="${m?.recipe_id === r.id && m.status !== 'remplace'}" style="padding:10px">
-        <span style="font-weight:600">${esc(r.name)}</span>
-        <span class="small muted">${r.minutes ? `${r.minutes} min` : ''}${r.kcal_portion ? ` · ~${r.kcal_portion} kcal` : ''}${r.lunchbox ? ' · gamelle' : ''}${r.is_treat ? ' · plaisir' : ''}</span></button>`).join('') || '<span class="small muted">Aucune recette compatible avec vos allergies et régimes.</span>'}
-      <div class="row" style="flex-wrap:wrap;gap:12px">
-        <button type="button" class="link small" data-wmore="${d}|${slot}">🔄 Remplacer : autres idées</button>
-        ${m?.recipe_id ? `<button type="button" class="link small" data-wsee="${m.recipe_id}">Voir la recette</button>` : ''}
-        ${m?.status !== 'saute' ? `<button type="button" class="link small" data-wskip="${d}|${slot}">Pas besoin (resto, invités…)</button>` : ''}
-        ${m ? `<button type="button" class="link small" data-wclear="${d}|${slot}">Effacer</button>` : ''}
+    return `<section class="slot">
+      <div class="slot-head"><h3>${slot === 'midi' ? 'Midi' : 'Soir'}</h3><span class="small muted">${esc(hint)}</span></div>
+      ${m?.status === 'fait' ? '<span class="pill ok" style="align-self:flex-start">Déjà mangé</span>' : ''}
+      ${m?.status === 'remplace' ? `<div class="card"><span class="small muted">Prévu</span><b>${esc(m.eaten_text)}</b></div>` : ''}
+      ${skipped ? '<div class="card"><b>Pas de repas à prévoir</b><span class="small muted">Resto, invités ou restes : rien à acheter pour ce repas.</span></div>' : choices.map((r) => { const on = m?.recipe_id === r.id && m.status !== 'remplace'; return `<button type="button" class="pick" data-wpick="${d}|${slot}|${r.id}" aria-pressed="${on}"><span class="t"><b>${esc(r.name)}</b><span class="small muted">${esc(meta(r))}</span></span><span class="radio">${on ? '✓' : ''}</span></button>`; }).join('') || '<span class="small muted">Aucune recette compatible avec vos allergies et régimes.</span>'}
+      <div class="tools">
+        ${skipped ? '' : `<button type="button" class="tool" data-wmore="${d}|${slot}">↻ Autres idées</button>`}
+        ${m?.recipe_id ? `<button type="button" class="tool" data-wsee="${m.recipe_id}">📖 Recette</button>` : ''}
+        <button type="button" class="tool" data-wskip="${d}|${slot}" aria-pressed="${skipped}">${skipped ? '✓ Pas de repas' : 'Pas de repas'}</button>
+        ${skipped ? '' : `<button type="button" class="tool" data-wext="${k}" aria-pressed="${extraOpen}">＋ Entrée, dessert</button>`}
       </div>
-      <details ${hasExtra ? 'open' : ''}><summary class="small" style="cursor:pointer;color:var(--me);font-weight:600">＋ Entrée et dessert (facultatif)</summary><div style="display:flex;flex-direction:column;gap:10px;margin-top:8px">${extras}</div></details>
-    </div>`;
+      ${extraOpen && !skipped ? `<div class="extras"><span class="small muted">Facultatif : une entrée de légumes cale, un dessert léger évite le grignotage.</span>${extras}</div>` : ''}
+    </section>`;
   };
+  const planned = (d, s) => !!mealRow(meals, d, s);
   const html = () => {
     const total = days.length * 2;
-    const chosen = days.reduce((n, d) => n + ['midi', 'soir'].filter((s) => mealRow(meals, d, s)).length, 0);
-    return `<h2>🍽️ Les menus de la semaine</h2>
-      <span class="small muted">Semaine du ${esc(fmtDay(week, { day: 'numeric', month: 'long' }))}. Pour chaque repas, touche une des 3 idées (adaptées à vos allergies et régimes) ou « Remplacer » pour en voir d'autres. Entrée et dessert sont facultatifs. ${S.partner ? `${esc(S.partner.first_name)} voit les mêmes choix.` : ''}</span>
-      <div class="card"><span class="small"><b>${chosen} repas prévu${chosen > 1 ? 's' : ''} sur ${total}</b></span><div class="bar" style="background:var(--line)"><div style="width:${Math.round(chosen / total * 100)}%;background:var(--me)"></div></div></div>
-      ${days.map((d) => {
-        const sum = ['midi', 'soir'].map((s) => slotLabel(mealRow(meals, d, s)) || 'à choisir');
-        return `<details class="card white" data-wday="${d}" ${openDays.has(d) ? 'open' : ''} style="gap:10px"><summary style="cursor:pointer;display:flex;flex-direction:column;gap:2px"><span class="title">${esc(cap(fmtDay(d, { weekday: 'long', day: 'numeric', month: 'long' })))}</span><span class="small muted">Midi : ${esc(sum[0])} · Soir : ${esc(sum[1])}</span></summary>
-          <div style="display:flex;flex-direction:column;gap:16px;margin-top:10px">${slotHtml(d, 'midi')}${slotHtml(d, 'soir')}</div></details>`;
-      }).join('')}
-      <button class="btn" id="wShop">🛒 Faire ma liste de courses</button>
-      <button class="btn ghost" data-close>${fromReview ? 'Terminer le point' : 'Fermer'}</button>`;
+    const chosen = days.reduce((n, d) => n + ['midi', 'soir'].filter((s) => planned(d, s)).length, 0);
+    const recipes = meals.filter((m) => m.recipe_id && m.status === 'choisi').length;
+    const i = days.indexOf(cur); const next = days[i + 1];
+    return `<div class="fs-head">
+        <div class="fs-top"><div class="ttl"><h2>Menus de la semaine</h2><span class="small muted">Semaine du ${esc(fmtDay(week, { day: 'numeric', month: 'long' }))} · <b style="color:var(--ink)">${chosen}/${total}</b> repas prévus</span></div><button type="button" class="icon-btn" data-close aria-label="Fermer">✕</button></div>
+        <div class="thin"><div style="width:${Math.round(chosen / total * 100)}%"></div></div>
+        <div class="days" role="tablist">${days.map((d) => `<button type="button" class="day-tab" role="tab" data-wday="${d}" aria-current="${d === cur}"><span>${esc(fmtDay(d, { weekday: 'short' }).replace('.', ''))}</span><b>${parseDay(d).getDate()}</b><span class="pips"><i class="${planned(d, 'midi') ? 'on' : ''}"></i><i class="${planned(d, 'soir') ? 'on' : ''}"></i></span></button>`).join('')}</div>
+      </div>
+      <div class="fs-body" id="wBody">
+        <div><h2 style="font-size:26px">${esc(cap(fmtDay(cur)))}</h2><span class="small muted">Touche une idée pour la choisir${S.partner ? ` : ${esc(S.partner.first_name)} la verra aussi` : ''}. Les choix respectent vos allergies et régimes.</span></div>
+        ${slotHtml(cur, 'midi')}${slotHtml(cur, 'soir')}
+      </div>
+      <div class="fs-foot">
+        ${next ? `<button type="button" class="btn ghost" data-wday="${next}">${esc(cap(fmtDay(next, { weekday: 'long' })))} ›</button>` : `<button type="button" class="btn ghost" data-close>${fromReview ? 'Terminer' : 'Fermer'}</button>`}
+        <button type="button" class="btn" id="wShop">🛒 Courses${recipes ? ` · ${recipes}` : ''}</button>
+      </div>`;
   };
   const save = async (d, slot, patch) => {
     const m = mealRow(meals, d, slot);
@@ -2305,18 +2321,19 @@ async function weekMenusModal(week = menuWeek(), fromReview = false) {
     const res = m ? await sb.from('meals').update(row).eq('id', m.id)
       : await sb.from('meals').insert({ tandem_id: S.me.tandem_id, member_id: null, day: d, slot, cheat: false, ...row });
     if (res.error) return fail(res.error, 'Enregistrement impossible');
-    await refresh();
+    await refresh(true);
   };
-  const clear = async (d, slot) => { const m = mealRow(meals, d, slot); if (!m) return; const { error } = await sb.from('meals').delete().eq('id', m.id); if (error) return fail(error, 'Suppression impossible'); await refresh(); };
+  const clear = async (d, slot) => { const m = mealRow(meals, d, slot); if (!m) return; const { error } = await sb.from('meals').delete().eq('id', m.id); if (error) return fail(error, 'Suppression impossible'); await refresh(true); };
   let root;
-  const paint = () => {
-    const sheet = $modal.querySelector('.sheet'); const top = sheet?.scrollTop || 0;
+  const paint = (keepScroll = false) => {
+    const top = root.querySelector('#wBody')?.scrollTop || 0;
     root.innerHTML = html(); bind();
-    if (sheet) sheet.scrollTop = top;
+    if (keepScroll) root.querySelector('#wBody').scrollTop = top;
+    root.querySelector('.day-tab[aria-current="true"]')?.scrollIntoView({ block: 'nearest', inline: 'center' });
   };
-  const refresh = async () => { try { await load(); } catch (e) { return fail(e, 'Chargement impossible'); } paint(); };
+  const refresh = async (keep) => { try { await load(); } catch (e) { return fail(e, 'Chargement impossible'); } paint(keep); };
   const bind = () => {
-    root.querySelectorAll('details[data-wday]').forEach((el) => el.addEventListener('toggle', () => { if (el.open) openDays.add(el.dataset.wday); else openDays.delete(el.dataset.wday); }));
+    root.querySelectorAll('[data-wday]').forEach((b) => b.onclick = () => { cur = b.dataset.wday; paint(); });
     root.querySelectorAll('[data-wpick]').forEach((b) => b.onclick = () => {
       const [d, slot, id] = b.dataset.wpick.split('|'); const m = mealRow(meals, d, slot);
       if (m?.recipe_id === id && m.status === 'choisi') return clear(d, slot);
@@ -2327,14 +2344,18 @@ async function weekMenusModal(week = menuWeek(), fromReview = false) {
       if (m?.recipe_id === id) return clear(d, key);
       save(d, key, { recipe_id: id, status: 'choisi' });
     });
-    root.querySelectorAll('[data-wmore]').forEach((b) => b.onclick = () => { const k = b.dataset.wmore; seeds[k] = (seeds[k] || 0) + 1; paint(); });
-    root.querySelectorAll('[data-wskip]').forEach((b) => b.onclick = () => { const [d, slot] = b.dataset.wskip.split('|'); save(d, slot, { recipe_id: null, status: 'saute', eaten_text: null, kind: null, cheat: false }); });
-    root.querySelectorAll('[data-wclear]').forEach((b) => b.onclick = () => { const [d, slot] = b.dataset.wclear.split('|'); clear(d, slot); });
-    root.querySelectorAll('[data-wsee]').forEach((b) => b.onclick = async () => { await showRecipe(b.dataset.wsee); addBack(() => weekMenusModal(week, fromReview)); });
-    root.querySelector('#wShop').onclick = () => shoppingModal(week, () => weekMenusModal(week, fromReview));
+    root.querySelectorAll('[data-wmore]').forEach((b) => b.onclick = () => { const k = b.dataset.wmore; seeds[k] = (seeds[k] || 0) + 1; paint(true); });
+    root.querySelectorAll('[data-wext]').forEach((b) => b.onclick = () => { const k = b.dataset.wext; if (openExtras.has(k)) openExtras.delete(k); else openExtras.add(k); paint(true); });
+    root.querySelectorAll('[data-wskip]').forEach((b) => b.onclick = () => {
+      const [d, slot] = b.dataset.wskip.split('|');
+      if (mealRow(meals, d, slot)?.status === 'saute') return clear(d, slot);
+      save(d, slot, { recipe_id: null, status: 'saute', eaten_text: null, kind: null, cheat: false });
+    });
+    root.querySelectorAll('[data-wsee]').forEach((b) => b.onclick = async () => { await showRecipe(b.dataset.wsee); addBack(() => weekMenusModal(week, fromReview, cur)); });
+    root.querySelector('#wShop').onclick = () => shoppingModal(week, () => weekMenusModal(week, fromReview, cur));
   };
   try { await load(); } catch (e) { return fail(e, 'Chargement impossible'); }
-  openModal('<div id="wm" style="display:flex;flex-direction:column;gap:12px"></div>', (sheet) => { root = sheet.querySelector('#wm'); paint(); });
+  openFull((fs) => { root = fs; paint(); });
 }
 // Bouton « Retour » ajouté en bas d'une fiche ouverte depuis les menus de la semaine.
 function addBack(fn) {
@@ -2347,49 +2368,51 @@ async function shoppingModal(week, back) {
   const { data: rows, error } = await sb.from('meals').select('day,slot,recipe_id,status').eq('tandem_id', S.me.tandem_id).gte('day', days[0]).lte('day', days[days.length - 1]).eq('status', 'choisi').not('recipe_id', 'is', null);
   if (error) return fail(error, 'Chargement impossible');
   const planned = (rows || []).map((m) => ({ ...m, recipe: S.recipes.find((r) => r.id === m.recipe_id) })).filter((m) => m.recipe).sort((a, b) => (a.day + a.slot).localeCompare(b.day + b.slot));
-  if (!planned.length) {
-    return openModal(`<h2>🛒 Liste de courses</h2><div class="notice">Aucun repas choisi pour l'instant. Choisis d'abord quelques recettes dans les menus de la semaine.</div>${back ? '<button class="btn" id="sBack">‹ Retour aux menus</button>' : ''}`, (root) => root.querySelector('#sBack')?.addEventListener('click', back));
-  }
-  const { data: ingRows, error: e2 } = await sb.from('recipe_ingredients').select('recipe_id,position,label,qty,unit,ingredient_id').in('recipe_id', [...new Set(planned.map((m) => m.recipe_id))]).order('position');
+  const { data: ingRows, error: e2 } = planned.length ? await sb.from('recipe_ingredients').select('recipe_id,position,label,qty,unit,ingredient_id').in('recipe_id', [...new Set(planned.map((m) => m.recipe_id))]).order('position') : { data: [] };
   if (e2) return fail(e2, 'Chargement impossible');
   const byRecipe = {}; (ingRows || []).forEach((l) => (byRecipe[l.recipe_id] ||= []).push(l));
   const store = `tf_courses_${week}`;
-  const load = () => { try { return JSON.parse(localStorage.getItem(store) || '{}'); } catch { return {}; } };
-  const st = { portions: S.partner ? 2 : 1, skip: [], done: [], ...load() };
+  const st = { portions: S.partner ? 2 : 1, skip: [], done: [], ...(() => { try { return JSON.parse(localStorage.getItem(store) || '{}'); } catch { return {}; } })() };
   const persist = () => { try { localStorage.setItem(store, JSON.stringify(st)); } catch {} };
-  const label = (m) => `${cap(fmtDay(m.day, { weekday: 'short', day: 'numeric' }))} ${m.slot.startsWith('midi') ? 'midi' : 'soir'}${m.slot.endsWith('_entree') ? ' · entrée' : m.slot.endsWith('_dessert') ? ' · dessert' : ''}`;
+  const label = (m) => `${cap(fmtDay(m.day, { weekday: 'short', day: 'numeric' }).replace('.', ''))} ${m.slot.startsWith('midi') ? 'midi' : 'soir'}${m.slot.endsWith('_entree') ? ' · entrée' : m.slot.endsWith('_dessert') ? ' · dessert' : ''}`;
   const keyOf = (m) => `${m.day}|${m.slot}`;
   let groups = [];
   const paint = (root) => {
+    const top = root.querySelector('.fs-body')?.scrollTop || 0;
     const used = planned.filter((m) => !st.skip.includes(keyOf(m)));
     groups = buildShoppingList(used.map((m) => ({ recipe: m.recipe, portions: st.portions })), byRecipe);
+    const all = groups.reduce((n, g) => n + g.items.length, 0);
     const left = groups.reduce((n, g) => n + g.items.filter((i) => !st.done.includes(i.key)).length, 0);
-    root.innerHTML = `<h2>🛒 Liste de courses</h2>
-      <span class="small muted">Tous les ingrédients des repas choisis, additionnés et rangés par rayon. Les quantités sont arrondies au-dessus ; coche ce que tu as déjà ou ce qui est dans le chariot.</span>
-      <div class="row between"><b class="small">Personnes par repas</b><div class="row" style="gap:6px"><button class="btn soft sm" data-sp="-1" aria-label="Moins">−</button><b>${st.portions}</b><button class="btn soft sm" data-sp="1" aria-label="Plus">+</button></div></div>
-      <span class="small muted" style="margin-top:-6px">Mets 4 pour cuisiner aussi les gamelles du lendemain.</span>
-      <details><summary class="small" style="cursor:pointer;color:var(--me);font-weight:600">${used.length} recette${used.length > 1 ? 's' : ''} sur ${planned.length} dans la liste · modifier</summary>
-        <div style="display:flex;flex-direction:column;gap:6px;margin-top:8px">${planned.map((m) => `<label class="small" style="display:flex;flex-direction:row;gap:8px;align-items:flex-start"><input type="checkbox" data-srec="${keyOf(m)}" ${st.skip.includes(keyOf(m)) ? '' : 'checked'} style="width:20px;height:20px;flex:none"><span><b>${esc(label(m))}</b> · ${esc(m.recipe.name)}</span></label>`).join('')}</div></details>
-      <div class="small"><b>${left}</b> article${left > 1 ? 's' : ''} à acheter</div>
-      ${groups.map((g) => `<div style="display:flex;flex-direction:column;gap:4px"><b>${esc(g.label)}</b>${g.items.map((i) => { const on = st.done.includes(i.key); return `<label style="display:flex;flex-direction:row;gap:10px;align-items:flex-start;padding:4px 0;font-weight:500"><input type="checkbox" data-sit="${esc(i.key)}" ${on ? 'checked' : ''} style="width:22px;height:22px;flex:none"><span style="${on ? 'text-decoration:line-through;opacity:.55' : ''}">${esc(i.text)}<span class="small muted" style="display:block">${esc(i.from.join(' · '))}</span></span></label>`; }).join('')}</div>`).join('')}
-      <div class="grid2"><button class="btn" id="sShare">Partager la liste</button><button class="btn ghost" id="sReset">Tout décocher</button></div>
-      ${back ? '<button class="btn ghost" id="sBack">‹ Retour aux menus</button>' : ''}`;
+    root.innerHTML = `<div class="fs-head">
+        <div class="fs-top">${back ? '<button type="button" class="icon-btn" id="sBack" aria-label="Retour aux menus">‹</button>' : ''}<div class="ttl"><h2>Liste de courses</h2><span class="small muted">Semaine du ${esc(fmtDay(week, { day: 'numeric', month: 'long' }))} · <b style="color:var(--ink)">${left}</b> article${left > 1 ? 's' : ''} sur ${all}</span></div><button type="button" class="icon-btn" data-close aria-label="Fermer">✕</button></div>
+        <div class="thin"><div style="width:${all ? Math.round((all - left) / all * 100) : 0}%"></div></div>
+      </div>
+      <div class="fs-body">
+        ${!planned.length ? `<div class="card"><b>Aucun repas choisi pour l'instant</b><span class="small muted">Choisis d'abord quelques recettes dans les menus de la semaine : leurs ingrédients s'additionnent ici.</span>${back ? '<button class="btn sm" id="sBack2" style="align-self:flex-start">Choisir les menus</button>' : ''}</div>` : `
+        <div class="card" style="gap:12px">
+          <div class="row between"><div style="display:flex;flex-direction:column;gap:2px"><b>Personnes par repas</b><span class="small muted">4 pour cuisiner aussi les gamelles</span></div><div class="stepper"><button type="button" data-sp="-1" aria-label="Moins">−</button><b>${st.portions}</b><button type="button" data-sp="1" aria-label="Plus">+</button></div></div>
+          <details><summary class="small" style="cursor:pointer;font-weight:600;color:var(--me)">${used.length} recette${used.length > 1 ? 's' : ''} sur ${planned.length} dans la liste · choisir</summary>
+            <div style="display:flex;flex-direction:column;margin-top:6px">${planned.map((m) => `<label class="shop-item"><input type="checkbox" data-srec="${keyOf(m)}" ${st.skip.includes(keyOf(m)) ? '' : 'checked'}><span class="tx"><small>${esc(label(m))}</small>${esc(m.recipe.name)}</span></label>`).join('')}</div></details>
+        </div>
+        ${groups.map((g) => `<div class="shop-group"><h3>${esc(g.label)}<span class="small muted">${g.items.filter((i) => !st.done.includes(i.key)).length}</span></h3>${g.items.map((i) => { const on = st.done.includes(i.key); return `<label class="shop-item ${on ? 'done' : ''}"><input type="checkbox" data-sit="${esc(i.key)}" ${on ? 'checked' : ''}><span class="tx">${esc(i.text)}<small>${esc(i.from.join(' · '))}</small></span></label>`; }).join('')}</div>`).join('')}
+        <span class="small muted">Quantités additionnées et arrondies au-dessus. Coche ce que tu as déjà ou ce qui est dans le chariot : c'est gardé sur ce téléphone.</span>`}
+      </div>
+      <div class="fs-foot">${planned.length ? '<button type="button" class="btn ghost" id="sReset">Tout décocher</button><button type="button" class="btn" id="sShare">Partager la liste</button>' : `<button type="button" class="btn ghost" data-close>Fermer</button>`}</div>`;
+    root.querySelector('.fs-body').scrollTop = top;
     root.querySelectorAll('[data-sp]').forEach((b) => b.onclick = () => { st.portions = Math.min(8, Math.max(1, st.portions + Number(b.dataset.sp))); persist(); paint(root); });
     root.querySelectorAll('[data-srec]').forEach((b) => b.onchange = () => { const k = b.dataset.srec; st.skip = b.checked ? st.skip.filter((x) => x !== k) : [...st.skip, k]; persist(); paint(root); });
-    root.querySelectorAll('[data-sit]').forEach((b) => b.onchange = () => {
-      const k = b.dataset.sit; st.done = b.checked ? [...st.done, k] : st.done.filter((x) => x !== k); persist();
-      const span = b.nextElementSibling; span.style.textDecoration = b.checked ? 'line-through' : ''; span.style.opacity = b.checked ? '.55' : '';
-    });
-    root.querySelector('#sReset').onclick = () => { st.done = []; persist(); paint(root); };
-    root.querySelector('#sShare').onclick = async () => {
+    root.querySelectorAll('[data-sit]').forEach((b) => b.onchange = () => { const k = b.dataset.sit; st.done = b.checked ? [...st.done, k] : st.done.filter((x) => x !== k); persist(); paint(root); });
+    root.querySelector('#sReset')?.addEventListener('click', () => { st.done = []; persist(); paint(root); });
+    root.querySelector('#sShare')?.addEventListener('click', async () => {
       const remaining = groups.map((g) => ({ ...g, items: g.items.filter((i) => !st.done.includes(i.key)) })).filter((g) => g.items.length);
       const text = shoppingText(remaining, `Courses · semaine du ${fmtDay(week, { day: 'numeric', month: 'long' })} (${st.portions} pers.)`);
       try { if (navigator.share) { await navigator.share({ title: 'Liste de courses', text }); return; } } catch (e) { if (e?.name === 'AbortError') return; }
       try { await navigator.clipboard.writeText(text); toast('Liste copiée : colle-la où tu veux'); } catch { toast('Partage impossible sur cet appareil'); }
-    };
+    });
     root.querySelector('#sBack')?.addEventListener('click', back);
+    root.querySelector('#sBack2')?.addEventListener('click', back);
   };
-  openModal('<div id="sl" style="display:flex;flex-direction:column;gap:12px"></div>', (sheet) => paint(sheet.querySelector('#sl')));
+  openFull((fs) => paint(fs));
 }
 
 // ---------- Recommencer le programme (accord du binôme) ----------
