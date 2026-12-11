@@ -20,6 +20,29 @@
 <nav id="tabs" hidden></nav>
 <div id="modal" hidden></div>
 <div id="toast" role="status" aria-live="polite"></div>
+<script>
+// Mode démo seulement (?demo=dimanche…) : simule l'heure (ce jour-là à 19 h) pour tester le point hebdo.
+(function () {
+  try {
+    var q = new URLSearchParams(location.search).get('demo');
+    if (q === '0') { sessionStorage.removeItem('tf_demo_day'); return; }
+    if (q && q !== '1') sessionStorage.setItem('tf_demo_day', q);
+    var d = sessionStorage.getItem('tf_demo_day');
+    var days = { dimanche: 0, lundi: 1, mardi: 2, mercredi: 3, jeudi: 4, vendredi: 5, samedi: 6 };
+    if (!d || !(d in days)) return;
+    var R = Date, now = new R(), t = new R(now.getTime());
+    t.setDate(now.getDate() + ((days[d] - now.getDay() + 7) % 7)); t.setHours(19, 0, 0, 0);
+    var off = t.getTime() - now.getTime();
+    var F = function () {
+      if (!(this instanceof F)) return new R(R.now() + off).toString();
+      var a = [].slice.call(arguments);
+      return a.length ? new (Function.prototype.bind.apply(R, [null].concat(a)))() : new R(R.now() + off);
+    };
+    F.prototype = R.prototype; F.now = function () { return R.now() + off; }; F.parse = R.parse; F.UTC = R.UTC;
+    window.Date = F;
+  } catch (e) {}
+})();
+</script>
 <script type="module" src="app.js"></script>
 </body>
 </html>

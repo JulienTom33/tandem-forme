@@ -1,4 +1,3 @@
-import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.49.4';
 import {
   COLORS, colorHex, ALLERGENS, DIETS, ZONES, ZONE_TYPES, EQUIPMENT,
   iso, parseDay, addDays, mondayOf, generatePlan, eligibleRecipes, mealChoices, courseChoices,
@@ -12,7 +11,33 @@ import { buildShoppingList, shoppingText } from './courses.js';
 
 const SUPABASE_URL = 'https://ktrsvnminsogkbxlxjpb.supabase.co';
 const SUPABASE_KEY = 'sb_publishable_KuNRSgfDThA_k2v7eatfUQ_ueIhzOyb';
-const sb = createClient(SUPABASE_URL, SUPABASE_KEY, { auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true } });
+// Mode démo (?demo=1, ou ?demo=dimanche pour simuler dimanche 19 h ; ?demo=0 pour sortir) : fausse base dans le navigateur.
+const DEMO = (() => {
+  const q = new URLSearchParams(location.search).get('demo');
+  try {
+    if (q === '0') { sessionStorage.removeItem('tf_demo'); sessionStorage.removeItem('tf_demo_day'); return false; }
+    if (q != null) sessionStorage.setItem('tf_demo', '1');
+    return sessionStorage.getItem('tf_demo') === '1';
+  } catch { return q != null && q !== '0'; }
+})();
+const sb = DEMO
+  ? await (await import('./demo.js')).createClient()
+  : (await import('https://esm.sh/@supabase/supabase-js@2.49.4')).createClient(SUPABASE_URL, SUPABASE_KEY, { auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true } });
+function demoBanner() {
+  if (!DEMO || document.getElementById('demoBar')) return;
+  const day = (() => { try { return sessionStorage.getItem('tf_demo_day'); } catch { return null; } })();
+  const bar = document.createElement('div'); bar.id = 'demoBar';
+  bar.style.cssText = 'position:fixed;top:0;left:0;right:0;z-index:60;background:#1b1b1b;color:#fff;font:600 12px/1.2 system-ui,sans-serif;padding:calc(4px + env(safe-area-inset-top)) 10px 4px;display:flex;gap:10px;align-items:center;justify-content:center;opacity:.92';
+  bar.innerHTML = `<span>Mode démo${day ? ` · on est ${day} soir` : ''} · données fictives</span><button type="button" data-demo="reset" style="all:unset;cursor:pointer;text-decoration:underline">Réinitialiser</button><button type="button" data-demo="quit" style="all:unset;cursor:pointer;text-decoration:underline">Quitter</button>`;
+  bar.onclick = async (e) => {
+    const a = e.target.dataset?.demo; if (!a) return;
+    const { exitDemo } = await import('./demo.js');
+    if (a === 'reset') { try { localStorage.removeItem('tf_demo_db'); Object.keys(localStorage).filter((k) => k.startsWith('tf_courses_')).forEach((k) => localStorage.removeItem(k)); } catch {} location.reload(); }
+    if (a === 'quit') { exitDemo(); location.href = location.pathname; }
+  };
+  document.body.appendChild(bar);
+  document.body.style.paddingTop = `${bar.offsetHeight}px`;
+}
 
 const $app = document.getElementById('app');
 const $tabs = document.getElementById('tabs');
@@ -58,6 +83,7 @@ function setTheme() {
 
 // ---------- démarrage ----------
 async function boot() {
+  demoBanner();
   const { data } = await sb.auth.getSession();
   S.session = data.session;
   sb.auth.onAuthStateChange((_e, session) => {

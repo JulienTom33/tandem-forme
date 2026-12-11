@@ -31,7 +31,7 @@ const COUNT_UNITS = ['boite', 'gousse', 'tranche', 'branche', 'sachet', 'pot', '
 const LEAD_NUM = /^\s*\d+(?:[.,]\d+)?(?:\s*\/\s*\d+)?\s*/;
 const MEASURE = /^(kg|g|cl|ml|l|c\. à s\.|c\. à c\.)\s+/i;
 const DE = /^(de |d'|d’|des )/i;
-const singular = (w) => (w.length > 3 && /[sx]$/.test(w) && !/(ss|is|us|os)$/.test(w) ? w.slice(0, -1) : w);
+const singular = (w) => (w.length > 3 && /[sx]$/.test(w) && !/(ss|is|us|os|as)$/.test(w) ? w.slice(0, -1) : w);
 const keyName = (name) => norm(name).replace(/\([^)]*\)/g, '').split(/[\s']+/).filter(Boolean).map(singular).join(' ');
 
 // Découpe une ligne d'ingrédient : { name, unit, qty } avec unités de base (g, cl, c. à s., c. à c., ou un mot de comptage).
