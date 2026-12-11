@@ -2396,9 +2396,11 @@ async function shoppingModal(week, back) {
         </div>
         ${groups.map((g) => `<div class="shop-group"><h3>${esc(g.label)}<span class="small muted">${g.items.filter((i) => !st.done.includes(i.key)).length}</span></h3>${g.items.map((i) => { const on = st.done.includes(i.key); return `<label class="shop-item ${on ? 'done' : ''}"><input type="checkbox" data-sit="${esc(i.key)}" ${on ? 'checked' : ''}><span class="tx">${esc(i.text)}<small>${esc(i.from.join(' · '))}</small></span></label>`; }).join('')}</div>`).join('')}
         <span class="small muted">Quantités additionnées et arrondies au-dessus. Coche ce que tu as déjà ou ce qui est dans le chariot : c'est gardé sur ce téléphone.${st.done.length ? ' <button type="button" class="link small" id="sReset">Tout décocher</button>' : ''}</span>
-        <div class="card" style="gap:6px"><b>📝 Dans Notes ou Keep</b><span class="small muted">« Envoyer » ouvre le partage du téléphone : choisis <b>Notes</b> (iPhone) ou <b>Keep</b> (Android). Seuls les articles non cochés partent.</span><span class="small muted">Pour avoir des cases à cocher : dans Notes, sélectionne tout puis touche l'icône liste à cocher ☑︎ ; dans Keep, menu ⋮ › « Afficher les cases à cocher ».</span></div>`}
+        <div class="card" style="gap:10px"><b>📤 Partager la liste</b><span class="small muted">Seuls les articles non cochés partent. « Partager » ouvre le menu du téléphone : Messages, WhatsApp, e-mail, Notes, Keep… Ou directement :</span>
+          <div class="tools"><a class="tool" id="sWa" target="_blank" rel="noopener" style="text-decoration:none">💬 WhatsApp</a><a class="tool" id="sMail" style="text-decoration:none">✉️ E-mail</a><a class="tool" id="sSms" style="text-decoration:none">📱 SMS</a></div>
+          <details><summary class="small" style="cursor:pointer;font-weight:600;color:var(--me)">Avoir des cases à cocher dans Notes ou Keep</summary><span class="small muted" style="display:block;margin-top:6px">Dans Notes (iPhone) : sélectionne tout, puis touche l'icône liste à cocher. Dans Keep (Android) : menu ⋮ › « Afficher les cases à cocher ».</span></details></div>`}
       </div>
-      <div class="fs-foot">${planned.length ? '<button type="button" class="btn ghost" id="sCopy" style="flex:0 0 auto">Copier</button><button type="button" class="btn" id="sShare">📝 Envoyer (Notes, Keep…)</button>' : `<button type="button" class="btn ghost" data-close>Fermer</button>`}</div>`;
+      <div class="fs-foot">${planned.length ? '<button type="button" class="btn ghost" id="sCopy" style="flex:0 0 auto">Copier</button><button type="button" class="btn" id="sShare">📤 Partager la liste</button>' : `<button type="button" class="btn ghost" data-close>Fermer</button>`}</div>`;
     root.querySelector('.fs-body').scrollTop = top;
     root.querySelectorAll('[data-sp]').forEach((b) => b.onclick = () => { st.portions = Math.min(8, Math.max(1, st.portions + Number(b.dataset.sp))); persist(); paint(root); });
     root.querySelectorAll('[data-srec]').forEach((b) => b.onchange = () => { const k = b.dataset.srec; st.skip = b.checked ? st.skip.filter((x) => x !== k) : [...st.skip, k]; persist(); paint(root); });
@@ -2413,6 +2415,10 @@ async function shoppingModal(week, back) {
       catch { const ta = document.createElement('textarea'); ta.value = text; document.body.appendChild(ta); ta.select(); try { document.execCommand('copy'); toast('Liste copiée'); } catch { toast('Copie impossible sur cet appareil'); } ta.remove(); }
     };
     root.querySelector('#sCopy')?.addEventListener('click', () => copy(listText()));
+    const subject = `Courses semaine du ${fmtDay(week, { day: 'numeric', month: 'long' })}`;
+    const wa = root.querySelector('#sWa'); if (wa) wa.href = `https://wa.me/?text=${encodeURIComponent(listText())}`;
+    const ml = root.querySelector('#sMail'); if (ml) ml.href = `mailto:?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(listText())}`;
+    const sm = root.querySelector('#sSms'); if (sm) sm.href = `sms:?&body=${encodeURIComponent(listText())}`;
     root.querySelector('#sShare')?.addEventListener('click', async () => {
       const text = listText();
       // Texte seul (sans « title ») : sinon certaines applis de notes le répètent en double.
