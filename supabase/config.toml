@@ -1,0 +1,21 @@
+# Réglages utiles au CLI Supabase pour redéployer les fonctions comme en production
+# (projet ktrsvnminsogkbxlxjpb). Le reste de la configuration garde les valeurs par défaut du CLI.
+project_id = "tandem-forme"
+
+# Fonctions appelées sans session Supabase : elles vérifient elles-mêmes l'appelant.
+[functions.register]
+verify_jwt = false   # inscription publique (champ piège + plafond horaire)
+[functions.ingest]
+verify_jwt = false   # jeton personnel x-tandem-token
+[functions.polar]
+verify_jwt = false   # retour OAuth de Polar (state signé)
+[functions.push]
+verify_jwt = false   # secret x-cron pour tick/done, session pour test
+
+# Fonctions qui exigent une session valide.
+[functions.delete-account]
+verify_jwt = true
+[functions.garmin]
+verify_jwt = true
+[functions.admin-invites]
+verify_jwt = true
