@@ -1,4 +1,3 @@
-import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.49.4';
 import {
   COLORS, colorHex, ALLERGENS, DIETS, ZONES, ZONE_TYPES, EQUIPMENT,
   iso, parseDay, addDays, mondayOf, generatePlan, eligibleRecipes, mealChoices, courseChoices,
@@ -8,10 +7,38 @@ import { EXERCISES, SESSIONS, GAINAGE, videoUrl } from './exercises.js';
 import { animSvg, hasAnim, startAnims } from './animations.js';
 import { BREATH, runBreath } from './breath.js';
 import { FRIDGE, FRIDGE_CATS, parseFree, matchRecipes, quickRecipe, allergensOf } from './frigo.js';
+import { buildShoppingList, shoppingText } from './courses.js';
 
 const SUPABASE_URL = 'https://ktrsvnminsogkbxlxjpb.supabase.co';
 const SUPABASE_KEY = 'sb_publishable_KuNRSgfDThA_k2v7eatfUQ_ueIhzOyb';
-const sb = createClient(SUPABASE_URL, SUPABASE_KEY, { auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true } });
+// Mode démo (?demo=1, ou ?demo=dimanche pour simuler dimanche 19 h ; ?demo=0 pour sortir) : fausse base dans le navigateur.
+const DEMO = (() => {
+  const q = new URLSearchParams(location.search).get('demo');
+  try {
+    if (q === '0') { sessionStorage.removeItem('tf_demo'); sessionStorage.removeItem('tf_demo_day'); return false; }
+    if (q != null) sessionStorage.setItem('tf_demo', '1');
+    return sessionStorage.getItem('tf_demo') === '1';
+  } catch { return q != null && q !== '0'; }
+})();
+const sb = DEMO
+  ? await (await import('./demo.js')).createClient()
+  : (await import('https://esm.sh/@supabase/supabase-js@2.49.4')).createClient(SUPABASE_URL, SUPABASE_KEY, { auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true } });
+function demoBanner() {
+  if (!DEMO || document.getElementById('demoBar')) return;
+  const day = (() => { try { return sessionStorage.getItem('tf_demo_day'); } catch { return null; } })();
+  const bar = document.createElement('div'); bar.id = 'demoBar';
+  bar.style.cssText = 'position:fixed;top:0;left:0;right:0;z-index:60;background:#1b1b1b;color:#fff;font:600 12px/1.2 system-ui,sans-serif;padding:calc(4px + env(safe-area-inset-top)) 10px 4px;display:flex;gap:10px;align-items:center;justify-content:center;opacity:.92';
+  bar.innerHTML = `<span>Mode démo${day ? ` · on est ${day} soir` : ''} · données fictives</span><button type="button" data-demo="reset" style="all:unset;cursor:pointer;text-decoration:underline">Réinitialiser</button><button type="button" data-demo="quit" style="all:unset;cursor:pointer;text-decoration:underline">Quitter</button>`;
+  bar.onclick = async (e) => {
+    const a = e.target.dataset?.demo; if (!a) return;
+    const { exitDemo } = await import('./demo.js');
+    if (a === 'reset') { try { localStorage.removeItem('tf_demo_db'); Object.keys(localStorage).filter((k) => k.startsWith('tf_courses_')).forEach((k) => localStorage.removeItem(k)); } catch {} location.reload(); }
+    if (a === 'quit') { exitDemo(); location.href = location.pathname; }
+  };
+  document.body.appendChild(bar);
+  document.body.style.paddingTop = `${bar.offsetHeight}px`;
+  document.documentElement.style.setProperty('--demo-h', `${bar.offsetHeight}px`);
+}
 
 const $app = document.getElementById('app');
 const $tabs = document.getElementById('tabs');
@@ -48,6 +75,13 @@ function openModal(html, onMount) {
   onMount && onMount($modal.querySelector('.sheet'));
 }
 function closeModal() { $modal.hidden = true; $modal.innerHTML = ''; }
+// Fondu en bas des zones qui défilent tant qu'il reste du contenu à voir (les barres de défilement sont masquées).
+function markScroll() {
+  $modal.querySelectorAll('.sheet:not(.full), .fs-body').forEach((el) => el.classList.toggle('more', el.scrollHeight - el.clientHeight - el.scrollTop > 8));
+}
+$modal.addEventListener('scroll', markScroll, true);
+new MutationObserver(() => requestAnimationFrame(markScroll)).observe($modal, { childList: true, subtree: true });
+window.addEventListener('resize', markScroll);
 function formData(form) { return Object.fromEntries(new FormData(form).entries()); }
 function setTheme() {
   document.documentElement.style.setProperty('--me', meColor());
@@ -57,6 +91,7 @@ function setTheme() {
 
 // ---------- démarrage ----------
 async function boot() {
+  demoBanner();
   const { data } = await sb.auth.getSession();
   S.session = data.session;
   sb.auth.onAuthStateChange((_e, session) => {
@@ -809,7 +844,7 @@ function viewGuide() {
     ${sec('Premiers pas', `<p>1. L'un de vous inscrit le tandem avec vos deux e-mails. 2. Chacun reçoit un lien, crée son mot de passe et remplit son profil. 3. Le capitaine crée le programme dans Plus, puis « Matériel et programme ». C'est tout !</p><p>Pour installer l'appli : dans Safari ou Chrome, touchez Partager, puis « Sur l'écran d'accueil ».</p>`, true)}
     ${sec('Le capitaine', `<p>C'est la personne qui a inscrit le tandem. Elle coche le matériel disponible à la maison, choisit la durée (2 à 12 semaines), la date de début et la semaine où la course reprend. Le programme vaut pour vous deux, mais les exercices sont adaptés à chacun selon ses zones fragiles.</p><p>L'autre personne voit les réglages et peut envoyer des suggestions.</p>`)}
     ${sec('Le programme', `<p>Lundi, mercredi et vendredi : renfo maison (échauffement au vélo si vous en avez un). Mardi et jeudi : marche active. Samedi : grande balade ou course douce. Dimanche : étirements. Chaque soir : 5 min de respiration.</p><p>Les séances s'allongent doucement au fil des semaines. Cochez-les dans « Aujourd'hui ». Si une séance ne passe pas, ce n'est pas grave : on reprend le lendemain.</p><p><b>Le niveau</b> (Débutant, Reprise, Intermédiaire, Confirmé) est évalué à l'inscription par 5 questions. Il règle les tours, répétitions, repos, temps de gainage et l'allure en cardio, et débloque des variantes plus dures (pompes classiques, squat sauté, gainage latéral). Après chaque séance cochée, dis si c'était trop dur, bien ou trop facile : l'appli te propose de monter ou descendre de niveau, et de refaire le test toutes les 4 semaines (Mon profil).</p>`)}
-    ${sec('Les repas', `<p>Pour chaque midi et chaque soir : 3 idées de la même famille (même viande ou poisson, même type de plat). Le midi privilégie les plats qui se transportent en gamelle. Le vendredi soir, un plat plaisir fait maison.</p><p>« C'est mangé » valide le repas. « On a mangé autre chose » demande ce que vous avez mangé (pour vous deux ou pour toi seul). Un joker par semaine et par personne pour un repas plaisir, sans culpabilité.</p><p>Les recettes sont prévues pour 4 portions (2 repas pour vous deux, ou 1 repas et 2 gamelles) ; le sélecteur de portions recalcule les quantités.</p>`)}
+    ${sec('Les repas', `<p>Pour chaque midi et chaque soir : 3 idées de la même famille (même viande ou poisson, même type de plat). Le midi privilégie les plats qui se transportent en gamelle. Le vendredi soir, un plat plaisir fait maison.</p><p>« C'est mangé » valide le repas. « On a mangé autre chose » demande ce que vous avez mangé (pour vous deux ou pour toi seul). Un joker par semaine et par personne pour un repas plaisir, sans culpabilité.</p><p>Les recettes sont prévues pour 4 portions (2 repas pour vous deux, ou 1 repas et 2 gamelles) ; le sélecteur de portions recalcule les quantités.</p><p><b>📅 Menus de la semaine et courses</b> (en haut de l'onglet Repas, et à la fin du point de la semaine) : choisissez les repas des prochains jours d'un coup, puis l'appli additionne les ingrédients des recettes choisies en une liste de courses rangée par rayon, à cocher dans le magasin ou à partager.</p>`)}
     ${sec('Frigo, entrées et desserts', `<p><b>🧊 Avec ce qu'on a dans le frigo</b> (sous chaque repas) : coche tes ingrédients, l'appli te propose les recettes de la base qui collent le mieux (avec ce qu'il manque) et compose une recette minute pas à pas. « On fait ça » l'enregistre pour le repas.</p><p><b>Entrée et dessert</b> : totalement facultatifs, dans « ＋ Entrée et dessert » sous chaque repas. Des idées légères qui changent chaque jour, avec la recette et les calories.</p>`)}
     ${sec('Le journal', `<p>Verres d'alcool, verres d'eau, écarts et une note libre, chaque jour. Il est privé par défaut : coche « Partager » si tu veux que ton ou ta partenaire le voie.</p>`)}
     ${sec('Le suivi', `<p>Onglet Suivi : les <b>pas</b>, le <b>sport</b>, le <b>sommeil</b> et le <b>poids</b>, en Jour, Semaine ou Mois, avec des courbes et la comparaison à la période précédente.</p><p>Chaque jour : « Saisir pas et sommeil » (le nombre de pas est dans l'appli Santé de l'iPhone ou Google Fit / Samsung Health sur Android), « Pesée » pour le poids. Les séances du programme cochées comptent automatiquement en minutes de sport ; « + Activité » sert pour le reste : le sport, la durée, la FC moyenne et ton ressenti de 1 (c'était dur) à 5 (très fort).</p><p>La connexion automatique aux montres (Garmin, Polar, Apple Watch) arrive plus tard.</p>`)}
@@ -951,7 +986,7 @@ async function viewToday() {
   $app.innerHTML = header(`Bonjour ${S.me.first_name}`, esc(weekLabel(d)), true) + `
   <div class="wrap">
     ${requestBanner(req)}
-    ${rv ? `<div class="card white" style="border:2px solid var(--me)"><span class="title">📝 Le point de la semaine</span><span class="small">1 minute pour dire ce qui va et ce qui ne va pas : le programme s'adapte (niveau, durée, exercices).</span><button class="btn sm" id="doReview">Faire le point</button></div>` : ''}
+    ${rv ? `<div class="card white" style="border:2px solid var(--me)"><span class="title">📝 Le point de la semaine</span><span class="small">1 minute pour dire ce qui va et ce qui ne va pas : le programme s'adapte (niveau, durée, exercices). Puis vous choisissez les menus de la semaine et faites la liste de courses.</span><button class="btn sm" id="doReview">Faire le point</button></div>` : ''}
     ${S.partner && !S.partner.user_id ? `<div class="notice row between"><span>${esc(S.partner.first_name)} n'a pas encore rejoint le tandem.</span><button class="btn ghost sm" id="resend">Renvoyer le code</button></div>` : ''}
     ${weekTotal ? `<div class="grid2">${people.map((p) => { const tot = plannedFor(p.id, monday) || 1; return `<div class="card"><span class="small">${esc(p.first_name)} · ${Math.min(doneBy(p.id), tot)} / ${tot} séances cette semaine</span><div class="bar" style="background:var(--line)"><div style="width:${Math.round(Math.min(1, doneBy(p.id) / tot) * 100)}%;background:${colorHex(p.color)}"></div></div></div>`; }).join('')}</div>` : ''}
     ${sugg ? `<div class="card white" style="border:2px solid var(--me)"><span class="title">${sugg.retest ? 'Refaire le test de niveau ?' : sugg.to > levelOf(S.me) ? `Passer au niveau ${esc(LEVELS[sugg.to - 1].name)} ?` : `Revenir au niveau ${esc(LEVELS[sugg.to - 1].name)} ?`}</span>
@@ -1022,7 +1057,7 @@ async function viewMeals() {
   const cheats = weekCheats(mealsWeek);
   const friday = parseDay(d).getDay() === 5;
   $app.innerHTML = header('Repas', `Joker de la semaine : ${cheats ? 'utilisé' : 'disponible'}${friday ? ' · ce soir, plaisir fait maison' : ''}`, true) + `
-  <div class="wrap">${['midi', 'soir'].map((slot) => {
+  <div class="wrap"><button class="card white" id="weekMenus" style="border:0;text-align:left;cursor:pointer"><span class="title">📅 Menus de la semaine et courses</span><span class="small muted">Choisis les repas des prochains jours d'un coup, puis obtiens la liste de courses.</span></button>${['midi', 'soir'].map((slot) => {
     const m = meals.find((x) => x.slot === slot && (x.member_id === null || x.member_id === S.me.id));
     const choices = mealChoices(pool, d, slot);
     if (m?.recipe_id && !choices.some((c) => c.id === m.recipe_id)) { const r = S.recipes.find((x) => x.id === m.recipe_id); if (r) { choices.unshift(r); choices.length = Math.min(choices.length, 3); } }
@@ -1044,6 +1079,7 @@ async function viewMeals() {
     </section>`;
   }).join('')}</div>`;
   bindDayNav();
+  document.getElementById('weekMenus').onclick = () => weekMenusModal(mondayOf(d) < mondayOf(today()) ? menuWeek() : mondayOf(d) > mondayOf(today()) ? mondayOf(d) : menuWeek());
   $app.querySelectorAll('section[data-slot]').forEach((sec) => {
     const slot = sec.dataset.slot;
     const m = meals.find((x) => x.slot === slot && (x.member_id === null || x.member_id === S.me.id));
@@ -2098,54 +2134,104 @@ const RQ = [
   ['duree', 'La durée des séances ?', ['Trop courte', 'Parfaite', 'Trop longue']],
   ['nombre', 'Le nombre de séances par semaine ?', ['Pas assez', 'Parfait', 'Trop']],
 ];
-async function reviewModal(week) {
+async function reviewModal(week, prevAns = null, startStep = 0) {
   const end = addDays(week, 6);
   const days = [0, 1, 2, 3, 4, 5, 6].map((i) => addDays(week, i));
   const [{ data: checks }, { data: prev }] = await Promise.all([
     sb.from('checks').select('day,session_key,feeling').eq('member_id', S.me.id).gte('day', week).lte('day', end),
-    sb.from('weekly_reviews').select('*').eq('member_id', S.me.id).eq('week_start', week).maybeSingle(),
+    prevAns ? { data: null } : sb.from('weekly_reviews').select('*').eq('member_id', S.me.id).eq('week_start', week).maybeSingle(),
   ]);
   const mine = days.flatMap((d) => (planDay(d)?.sessions || []).filter((s) => forOf(s).includes(S.me.id) && s.key !== 'respiration' && !s.optional).map((s) => ({ ...s, day: d })));
   const done = mine.filter((s) => (checks || []).some((c) => c.day === s.day && c.session_key === s.key)).length;
   const exos = [...new Set(mine.flatMap((s) => s.per?.[S.me.id] || []))];
   const hasRun = mine.some((s) => s.key === 'course');
-  const ans = { ...(prev?.answers || {}) };
-  const a = availOf(S.me); const fit = S.me.fitness || {}; const excluded = new Set(fit.excluded || []);
-  openModal(`<h2>Le point de la semaine</h2>
-    <span class="small muted">Semaine du ${esc(fmtDay(week, { day: 'numeric', month: 'long' }))} · ${done} séance${done > 1 ? 's' : ''} faite${done > 1 ? 's' : ''} sur ${mine.length}. Réponds en 1 minute : le programme s'adapte à partir de lundi.</span>
-    ${RQ.map(([id, q, opts]) => `<div><b class="small">${q}</b><div class="chips" style="margin-top:6px">${opts.map((o, i) => `<button type="button" class="chip" data-q="${id}" data-v="${i}" aria-pressed="${ans[id] === i}">${o}</button>`).join('')}</div>
-      ${id === 'duree' ? `<div class="chips" id="dureeNew" style="margin-top:6px" hidden>${[20, 30, 45, 60].map((m) => `<button type="button" class="chip" data-nmin="${m}" aria-pressed="${a.minutes === m}">${m} min</button>`).join('')}</div>` : ''}
-      ${id === 'nombre' ? `<div class="chips" id="nombreNew" style="margin-top:6px" hidden>${[1, 2, 3, 4, 5, 6].map((n) => `<button type="button" class="chip" data-nses="${n}" aria-pressed="${a.sessions === n}">${n} par semaine</button>`).join('')}</div>` : ''}</div>`).join('')}
-    ${hasRun ? `<div><b class="small">La course (plan Couch to 5K) ?</b><div class="chips" style="margin-top:6px">${['Trop facile', 'Bien', 'Trop dure'].map((o, i) => `<button type="button" class="chip" data-q="course" data-v="${i}" aria-pressed="${ans.course === i}">${o}</button>`).join('')}</div></div>` : ''}
-    ${exos.length ? `<div><b class="small">Les exercices de renfo : lesquels changer ?</b><span class="small muted" style="display:block">Touche ceux que tu n'aimes pas ou qui ne te vont pas : ils seront remplacés.</span><div class="chips" style="margin-top:6px">${exos.map((n) => `<button type="button" class="chip" data-ex="${esc(n)}" aria-pressed="${excluded.has(n)}">👎 ${esc(variantFor(n, levelOf(S.me), S.me))}</button>`).join('')}</div></div>` : ''}
-    <div><b class="small">Tes douleurs ou gênes ont-elles changé ?</b><div class="chips" style="margin-top:6px">${['Non, rien de nouveau', 'Oui, je mets à jour'].map((o, i) => `<button type="button" class="chip" data-q="douleur" data-v="${i}" aria-pressed="${ans.douleur === i}">${o}</button>`).join('')}</div>
-      <div id="rvBody" hidden style="margin-top:8px;display:flex;flex-direction:column;gap:8px"><span class="small muted">Touche les zones qui font mal maintenant ; retire celles qui vont mieux.</span>${bodyMapHtml()}<div id="zones">${((S.me.health || {}).zones || []).map(zoneRow).join('')}</div></div></div>
-    <label class="small">Ce qui va, ce qui ne va pas (facultatif)<textarea id="rvNote" placeholder="ex. le mardi c'est compliqué, j'adore le vélo">${esc(ans.note || '')}</textarea></label>
-    <button class="btn" id="rvNext">Voir ce qui va changer</button>`, (root) => {
-    root.querySelectorAll('[data-q]').forEach((b) => b.onclick = () => {
-      ans[b.dataset.q] = Number(b.dataset.v);
-      root.querySelectorAll(`[data-q="${b.dataset.q}"]`).forEach((x) => x.setAttribute('aria-pressed', x === b));
-      if (b.dataset.q === 'duree') root.querySelector('#dureeNew').hidden = ans.duree === 1;
-      if (b.dataset.q === 'nombre') root.querySelector('#nombreNew').hidden = ans.nombre === 1;
-      if (b.dataset.q === 'douleur') root.querySelector('#rvBody').hidden = ans.douleur !== 1;
+  const ans = { ...(prevAns || prev?.answers || {}) };
+  const a = availOf(S.me); const fit = S.me.fitness || {};
+  if (!Array.isArray(ans.excluded)) ans.excluded = exos.filter((n) => (fit.excluded || []).includes(n));
+  if (ans.minutes == null) ans.minutes = a.minutes;
+  if (ans.sessions == null) ans.sessions = a.sessions;
+  const Q = Object.fromEntries(RQ.map(([id, q, opts]) => [id, { q, opts }]));
+  const HELP = {
+    global: 'Pense à l\'ensemble de la semaine, pas seulement à la dernière séance.',
+    forme: 'Courbatures, sommeil, énergie au quotidien.',
+    duree: 'Si tu changes, choisis la nouvelle durée juste en dessous.',
+    nombre: 'Si tu changes, choisis le nouveau rythme juste en dessous.',
+    course: 'Le plan avance d\'une semaine à chaque fois ; on peut sauter ou refaire une semaine.',
+  };
+  const steps = ['global', 'forme', 'duree', 'nombre', ...(hasRun ? ['course'] : []), ...(exos.length ? ['exos'] : []), 'douleur', 'note'];
+  let i = Math.min(startStep, steps.length - 1);
+  let root;
+  const opt = (id, label, v, sub = '') => `<button type="button" class="pick" data-a="${id}" data-v="${v}" aria-pressed="${ans[id] === v}"><span class="t"><b>${esc(label)}</b>${sub ? `<span class="small muted">${esc(sub)}</span>` : ''}</span><span class="radio">${ans[id] === v ? '✓' : ''}</span></button>`;
+  const bodyOf = (id) => {
+    if (Q[id] || id === 'course') {
+      const q = id === 'course' ? 'La course (plan Couch to 5K) ?' : Q[id].q;
+      const opts = id === 'course' ? ['Trop facile', 'Bien', 'Trop dure'] : Q[id].opts;
+      const extra = id === 'duree' && ans.duree != null && ans.duree !== 1
+        ? `<div class="card" style="gap:10px"><b class="small">Nouvelle durée des séances</b><div class="chips">${[20, 30, 45, 60].map((m) => `<button type="button" class="chip" data-nmin="${m}" aria-pressed="${ans.minutes === m}">${m} min</button>`).join('')}</div></div>`
+        : id === 'nombre' && ans.nombre != null && ans.nombre !== 1
+          ? `<div class="card" style="gap:10px"><b class="small">Combien de séances par semaine ?</b><div class="chips">${[1, 2, 3, 4, 5, 6].map((n) => `<button type="button" class="chip" data-nses="${n}" aria-pressed="${ans.sessions === n}">${n}</button>`).join('')}</div></div>` : '';
+      return `<div><h2 style="font-size:28px">${esc(q)}</h2><span class="muted">${esc(HELP[id] || '')}</span></div>
+        <div style="display:flex;flex-direction:column;gap:10px">${opts.map((o, v) => opt(id, o, v)).join('')}</div>${extra}`;
+    }
+    if (id === 'exos') return `<div><h2 style="font-size:28px">Des exercices à changer ?</h2><span class="muted">Touche ceux que tu n'aimes pas ou qui ne te vont pas : ils seront remplacés. Sinon, passe.</span></div>
+      <div style="display:flex;flex-direction:column;gap:10px">${exos.map((n) => { const on = ans.excluded.includes(n); return `<button type="button" class="pick" data-ex="${esc(n)}" aria-pressed="${on}"><span class="t"><b>${esc(variantFor(n, levelOf(S.me), S.me))}</b><span class="small muted">${on ? 'Sera remplacé' : 'On garde'}</span></span><span class="radio">${on ? '✓' : ''}</span></button>`; }).join('')}</div>`;
+    if (id === 'douleur') {
+      const zones = ans.zonesNew || ((S.me.health || {}).zones || []);
+      return `<div><h2 style="font-size:28px">Tes douleurs ont-elles changé ?</h2><span class="muted">Le programme retire les exercices à risque pour les zones sensibles.</span></div>
+        <div style="display:flex;flex-direction:column;gap:10px">${opt('douleur', 'Non, rien de nouveau', 0)}${opt('douleur', 'Oui, je mets à jour', 1)}</div>
+        ${ans.douleur === 1 ? `<div style="display:flex;flex-direction:column;gap:10px"><span class="small muted">Touche les zones qui font mal maintenant ; retire celles qui vont mieux.</span>${bodyMapHtml()}<div id="zones">${zones.map(zoneRow).join('')}</div></div>` : ''}`;
+    }
+    return `<div><h2 style="font-size:28px">Un mot sur ta semaine ?</h2><span class="muted">Facultatif. Ce qui va, ce qui ne va pas : ça aide à ajuster.</span></div>
+      <textarea id="rvNote" rows="5" placeholder="ex. le mardi c'est compliqué, j'adore le vélo">${esc(ans.note || '')}</textarea>`;
+  };
+  const required = (id) => (id === 'global' || id === 'forme') && ans[id] == null;
+  const answered = (id) => (id === 'exos' || id === 'note' ? true : ans[id] != null);
+  const keep = () => {
+    const id = steps[i];
+    if (id === 'note') ans.note = root.querySelector('#rvNote')?.value.trim().slice(0, 1000) || '';
+    if (id === 'douleur' && ans.douleur === 1 && root.querySelector('#zones')) ans.zonesNew = readZones(root);
+  };
+  const finish = () => {
+    keep();
+    if (ans.global == null || ans.forme == null) { i = ans.global == null ? 0 : 1; paint(); return toast('Réponds au moins aux deux premières questions'); }
+    ans.kept = exos.filter((n) => !ans.excluded.includes(n));
+    if (ans.douleur !== 1) ans.zonesNew = null;
+    if (ans.duree == null || ans.duree === 1) ans.minutes = a.minutes;
+    if (ans.nombre == null || ans.nombre === 1) ans.sessions = a.sessions;
+    reviewSummary(week, ans, steps.length - 1);
+  };
+  const paint = () => {
+    const id = steps[i]; const last = i === steps.length - 1;
+    root.innerHTML = `<div class="fs-head">
+        <div class="fs-top">${i ? '<button type="button" class="icon-btn" data-prev aria-label="Question précédente">‹</button>' : ''}<div class="ttl"><h2>Le point de la semaine</h2><span class="small muted">Question ${i + 1} sur ${steps.length} · semaine du ${esc(fmtDay(week, { day: 'numeric', month: 'long' }))}</span></div><button type="button" class="icon-btn" data-close aria-label="Fermer">✕</button></div>
+        <div class="thin"><div style="width:${Math.round((i + 1) / steps.length * 100)}%"></div></div>
+      </div>
+      <div class="fs-body">
+        ${i === 0 ? `<div class="next-hint"><span style="font-size:22px" aria-hidden="true">${done >= mine.length && mine.length ? '🏆' : '💪'}</span><span><b>${done} séance${done > 1 ? 's' : ''} faite${done > 1 ? 's' : ''} sur ${mine.length}</b><br><span class="muted">1 minute de questions : le programme s'adapte à partir de lundi.</span></span></div>` : ''}
+        ${bodyOf(id)}
+      </div>
+      <div class="fs-foot">
+        ${i ? '<button type="button" class="btn ghost" data-prev style="flex:0 0 auto">Retour</button>' : ''}
+        <button type="button" class="btn" id="rvNext" ${required(id) ? 'disabled' : ''}>${last ? 'Voir ce qui va changer' : answered(id) || required(id) ? 'Suivant' : 'Passer'}</button>
+      </div>`;
+    bind();
+  };
+  const go = (n) => { keep(); i = Math.max(0, Math.min(steps.length - 1, n)); paint(); };
+  const bind = () => {
+    root.querySelectorAll('[data-prev]').forEach((b) => b.onclick = () => go(i - 1));
+    root.querySelector('#rvNext').onclick = () => (i === steps.length - 1 ? finish() : go(i + 1));
+    root.querySelectorAll('[data-a]').forEach((b) => b.onclick = () => {
+      const id = b.dataset.a; ans[id] = Number(b.dataset.v);
+      
+      if (id === 'douleur' && ans.douleur === 1 && !ans.zonesNew) ans.zonesNew = [...((S.me.health || {}).zones || [])];
+      paint();
     });
+    root.querySelectorAll('[data-nmin]').forEach((b) => b.onclick = () => { ans.minutes = Number(b.dataset.nmin); paint(); });
+    root.querySelectorAll('[data-nses]').forEach((b) => b.onclick = () => { ans.sessions = Number(b.dataset.nses); paint(); });
+    root.querySelectorAll('[data-ex]').forEach((b) => b.onclick = () => { const n = b.dataset.ex; ans.excluded = ans.excluded.includes(n) ? ans.excluded.filter((x) => x !== n) : [...ans.excluded, n]; paint(); });
     bindZones(root);
-    if (ans.duree != null && ans.duree !== 1) root.querySelector('#dureeNew').hidden = false;
-    if (ans.nombre != null && ans.nombre !== 1) root.querySelector('#nombreNew').hidden = false;
-    const single = (sel) => root.querySelectorAll(sel).forEach((b) => b.onclick = () => root.querySelectorAll(sel).forEach((x) => x.setAttribute('aria-pressed', x === b)));
-    single('[data-nmin]'); single('[data-nses]');
-    root.querySelectorAll('[data-ex]').forEach((b) => b.onclick = () => b.setAttribute('aria-pressed', b.getAttribute('aria-pressed') !== 'true'));
-    root.querySelector('#rvNext').onclick = () => {
-      if (ans.global == null || ans.forme == null) return toast('Réponds au moins aux deux premières questions');
-      ans.note = root.querySelector('#rvNote').value.trim().slice(0, 1000);
-      ans.excluded = [...root.querySelectorAll('[data-ex][aria-pressed=true]')].map((b) => b.dataset.ex);
-      ans.kept = exos.filter((n) => !ans.excluded.includes(n));
-      ans.zonesNew = ans.douleur === 1 ? readZones(root) : null;
-      ans.minutes = ans.duree != null && ans.duree !== 1 ? Number(root.querySelector('[data-nmin][aria-pressed=true]')?.dataset.nmin || a.minutes) : a.minutes;
-      ans.sessions = ans.nombre != null && ans.nombre !== 1 ? Number(root.querySelector('[data-nses][aria-pressed=true]')?.dataset.nses || a.sessions) : a.sessions;
-      reviewSummary(week, ans);
-    };
-  });
+  };
+  openFull((fs) => { root = fs; paint(); });
 }
 // Ce que le point propose de changer ; chaque changement peut être décoché.
 function reviewChanges(ans) {
@@ -2167,17 +2253,26 @@ function reviewChanges(ans) {
   if (ans.global === 2 && !out.some((c) => c.id === 'level')) out.push({ id: 'info', txt: 'Un peu dur, c\'est normal en progressant : on garde le niveau.' });
   return out;
 }
-function reviewSummary(week, ans) {
+function reviewSummary(week, ans, backStep = 0) {
   const changes = reviewChanges(ans);
   const real = changes.filter((c) => c.id !== 'info');
-  openModal(`<h2>Ce qui va changer</h2>
-    ${real.length ? `<span class="small muted">Décoche ce que tu ne veux pas. Ça s'applique à tes séances à partir de lundi.</span>` : '<div class="notice">Tout roule : on continue comme ça 👍</div>'}
-    ${changes.map((c, i) => c.id === 'info' ? `<span class="small">${esc(c.txt)}</span>` : `<label style="display:flex;flex-direction:row;gap:10px;align-items:flex-start"><input type="checkbox" data-ch="${i}" checked style="width:22px;height:22px;flex:none"><span class="small">${esc(c.txt)}</span></label>`).join('')}
-    <button class="btn" id="rvApply">${real.length ? 'Appliquer' : 'Enregistrer le point'}</button>
-    <button class="btn ghost" id="rvBack">Revenir aux questions</button>`, (root) => {
-    root.querySelector('#rvBack').onclick = () => reviewModal(week);
+  const ICON = { level: (c) => (c.to > levelOf(S.me) ? '📈' : '📉'), minutes: () => '⏱️', sessions: () => '📅', run: () => '🏃', exclude: () => '🔁', include: () => '↩️', zones: () => '🩹' };
+  const split = (t) => { const i = t.indexOf(' : '); return i > 0 && i < 60 ? [t.slice(0, i), t.slice(i + 3)] : [t, '']; };
+  const nextMenus = menuDays(menuWeek()).length > 0;
+  const html = `<div class="fs-head"><div class="fs-top"><button type="button" class="icon-btn" id="rvBack" aria-label="Revenir aux questions">‹</button><div class="ttl"><h2>Ce qui va changer</h2><span class="small muted">${real.length ? 'Désactive ce que tu ne veux pas' : 'Rien à changer cette semaine'}</span></div><button type="button" class="icon-btn" data-close aria-label="Fermer">✕</button></div><div class="thin"><div style="width:100%"></div></div></div>
+    <div class="fs-body">
+    ${real.length ? `<span class="muted">Ça s'applique à tes séances à partir de lundi.</span><div class="changes">${changes.map((c, i) => { if (c.id === 'info') return ''; const [t, d] = split(c.txt); return `<label class="change"><span class="ic" aria-hidden="true">${(ICON[c.id] || (() => '✳️'))(c)}</span><span class="tx"><b>${esc(t)}</b>${d ? esc(d) : ''}</span><input type="checkbox" class="switch" data-ch="${i}" checked aria-label="${esc(t)}"></label>`; }).join('')}</div>` : '<div class="next-hint"><span style="font-size:22px" aria-hidden="true">👍</span><span><b>Tout roule</b><br><span class="muted">On continue comme ça, le programme ne change pas.</span></span></div>'}
+    ${changes.filter((c) => c.id === 'info').map((c) => `<span class="small muted">${esc(c.txt)}</span>`).join('')}
+    ${nextMenus ? '<div class="card" style="flex-direction:row;align-items:center;gap:12px"><span style="font-size:22px" aria-hidden="true">🍽️</span><span><b>Ensuite : les menus de la semaine</b><br><span class="small muted">Choisissez vos repas, la liste de courses se fait toute seule. Pas le temps ? « Menus plus tard » : vous les retrouverez dans l’onglet Repas.</span></span></div>' : ''}
+    </div>
+    <div class="fs-foot">${nextMenus ? '<button class="btn ghost" id="rvLater" style="flex:0 0 auto">Menus plus tard</button>' : ''}<button class="btn" id="rvApply">${nextMenus ? 'Choisir les menus ›' : real.length ? 'Appliquer' : 'Enregistrer'}</button></div>`;
+  openFull((root) => {
+    root.innerHTML = html;
+    root.querySelector('#rvBack').onclick = () => reviewModal(week, ans, backStep);
+    let withMenus = true;
+    root.querySelector('#rvLater')?.addEventListener('click', () => { withMenus = false; root.querySelector('#rvApply').click(); });
     root.querySelector('#rvApply').onclick = async (e) => {
-      e.target.disabled = true;
+      root.querySelectorAll('.fs-foot .btn').forEach((b) => { b.disabled = true; });
       const keep = changes.filter((c, i) => c.id !== 'info' && root.querySelector(`[data-ch="${i}"]`)?.checked);
       const fit = { ...(S.me.fitness || {}) }; const av = { ...availOf(S.me) }; const health = { ...(S.me.health || {}), zones: [...((S.me.health || {}).zones || [])] };
       for (const c of keep) {
@@ -2198,9 +2293,227 @@ function reviewSummary(week, ans) {
       await sb.from('weekly_reviews').upsert({ member_id: S.me.id, tandem_id: S.me.tandem_id, week_start: week, answers: ans, changes: { applied: keep.map((c) => c.txt) } }, { onConflict: 'member_id,week_start' });
       const nextMon = addDays(week, 7);
       if (keep.length && S.plan) await regenerateFrom(nextMon > today() ? nextMon : addDays(today(), 1));
-      closeModal(); toast(keep.length ? 'Programme adapté' : 'Point enregistré, merci !'); render();
+      render();
+      // Le point continue avec les menus de la semaine à venir (et la liste de courses), sauf si on les passe.
+      if (withMenus && menuDays(menuWeek()).length) weekMenusModal(menuWeek(), true);
+      else weekReady(false);
     };
   });
+}
+
+// ---------- Menus de la semaine et liste de courses ----------
+// Du vendredi au dimanche on prépare la semaine suivante ; sinon la fin de la semaine en cours.
+function menuWeek() { const wd = (parseDay(today()).getDay() + 6) % 7; return wd >= 4 ? addDays(mondayOf(today()), 7) : mondayOf(today()); }
+const menuDays = (week) => [0, 1, 2, 3, 4, 5, 6].map((i) => addDays(week, i)).filter((d) => d >= today());
+const mealRow = (meals, d, slot) => meals.find((x) => x.day === d && x.slot === slot && (x.member_id === null || x.member_id === S.me.id));
+function menuPools() {
+  const all = eligibleRecipes(S.recipes, S.allergenMap, [S.me, S.partner].filter(Boolean));
+  return { plat: all.filter((r) => (r.course || 'plat') === 'plat'), entree: all.filter((r) => r.course === 'entree'), dessert: all.filter((r) => r.course === 'dessert') };
+}
+// Écran plein : en-tête et pied fixes, contenu qui défile.
+function openFull(onMount) {
+  openModal('<div class="fs"></div>', (sheet) => { sheet.classList.add('full'); sheet.querySelector('.sheet-bar')?.remove(); onMount(sheet.querySelector('.fs')); });
+}
+async function weekMenusModal(week = menuWeek(), fromReview = false, startDay = null) {
+  const days = menuDays(week);
+  if (!days.length) return;
+  const pools = menuPools();
+  const seeds = {}; const openExtras = new Set();
+  let cur = startDay && days.includes(startDay) ? startDay : days[0];
+  let meals = [];
+  const load = async () => {
+    const { data, error } = await sb.from('meals').select('*').eq('tandem_id', S.me.tandem_id).gte('day', days[0]).lte('day', days[days.length - 1]);
+    if (error) throw error;
+    meals = data || [];
+  };
+  const seedOf = (k) => (seeds[k] ? `#${seeds[k]}` : '');
+  const meta = (r) => [r.minutes ? `${r.minutes} min` : '', r.kcal_portion ? `~${r.kcal_portion} kcal` : '', r.lunchbox ? 'gamelle' : '', r.is_treat ? 'plaisir' : ''].filter(Boolean).join(' · ');
+  const slotHtml = (d, slot) => {
+    const m = mealRow(meals, d, slot); const k = `${d}|${slot}`;
+    const choices = mealChoices(pools.plat, d, slot, seedOf(k));
+    if (m?.recipe_id && !choices.some((c) => c.id === m.recipe_id)) { const r = S.recipes.find((x) => x.id === m.recipe_id); if (r) { choices.unshift(r); choices.length = Math.min(choices.length, 3); } }
+    const friday = parseDay(d).getDay() === 5;
+    const hint = slot === 'midi' ? 'Des plats qui se transportent en gamelle' : friday ? 'Vendredi soir : plaisir fait maison' : 'Léger et rapide';
+    const skipped = m?.status === 'saute';
+    const extraOpen = openExtras.has(k) || EXTRA.some(([c]) => mealRow(meals, d, `${slot}_${c}`));
+    const extras = EXTRA.map(([c, lab]) => {
+      const key = `${slot}_${c}`; const x = mealRow(meals, d, key);
+      const opts = courseChoices(pools[c], d, key, seedOf(`${d}|${key}`));
+      if (x?.recipe_id && !opts.some((o) => o.id === x.recipe_id)) { const r = S.recipes.find((y) => y.id === x.recipe_id); if (r) opts.unshift(r); }
+      return `<div style="display:flex;flex-direction:column;gap:8px"><div class="row between"><b class="small">${lab}</b>${opts.length ? `<button type="button" class="link small" data-wmore="${d}|${key}">↻ Autres idées</button>` : ''}</div>
+        <div class="chips">${opts.slice(0, 3).map((r) => `<button type="button" class="chip chip-long" data-wx="${d}|${key}|${r.id}" aria-pressed="${x?.recipe_id === r.id}">${esc(r.name)}${r.kcal_portion ? ` <span class="muted">~${r.kcal_portion} kcal</span>` : ''}</button>`).join('') || '<span class="small muted">Rien de compatible avec vos allergies.</span>'}</div></div>`;
+    }).join('');
+    return `<section class="slot">
+      <div class="slot-head"><h3>${slot === 'midi' ? 'Midi' : 'Soir'}</h3><span class="small muted">${esc(hint)}</span></div>
+      ${m?.status === 'fait' ? '<span class="pill ok" style="align-self:flex-start">Déjà mangé</span>' : ''}
+      ${m?.status === 'remplace' ? `<div class="card"><span class="small muted">Prévu</span><b>${esc(m.eaten_text)}</b></div>` : ''}
+      ${skipped ? '<div class="card"><b>Pas de repas à prévoir</b><span class="small muted">Resto, invités ou restes : rien à acheter pour ce repas.</span></div>' : choices.map((r) => { const on = m?.recipe_id === r.id && m.status !== 'remplace'; return `<button type="button" class="pick" data-wpick="${d}|${slot}|${r.id}" aria-pressed="${on}"><span class="t"><b>${esc(r.name)}</b><span class="small muted">${esc(meta(r))}</span></span><span class="radio">${on ? '✓' : ''}</span></button>`; }).join('') || '<span class="small muted">Aucune recette compatible avec vos allergies et régimes.</span>'}
+      <div class="tools">
+        ${skipped ? '' : `<button type="button" class="tool" data-wmore="${d}|${slot}">↻ Autres idées</button>`}
+        ${m?.recipe_id ? `<button type="button" class="tool" data-wsee="${m.recipe_id}">📖 Recette</button>` : ''}
+        <button type="button" class="tool" data-wskip="${d}|${slot}" aria-pressed="${skipped}">${skipped ? '✓ Pas de repas' : 'Pas de repas'}</button>
+        ${skipped ? '' : `<button type="button" class="tool" data-wext="${k}" aria-pressed="${extraOpen}">＋ Entrée, dessert</button>`}
+      </div>
+      ${extraOpen && !skipped ? `<div class="extras"><span class="small muted">Facultatif : une entrée de légumes cale, un dessert léger évite le grignotage.</span>${extras}</div>` : ''}
+    </section>`;
+  };
+  const planned = (d, s) => !!mealRow(meals, d, s);
+  const html = () => {
+    const total = days.length * 2;
+    const chosen = days.reduce((n, d) => n + ['midi', 'soir'].filter((s) => planned(d, s)).length, 0);
+    const recipes = meals.filter((m) => m.recipe_id && m.status === 'choisi').length;
+    const i = days.indexOf(cur); const next = days[i + 1];
+    return `<div class="fs-head">
+        <div class="fs-top"><div class="ttl"><h2>Menus de la semaine</h2><span class="small muted">Semaine du ${esc(fmtDay(week, { day: 'numeric', month: 'long' }))} · <b style="color:var(--ink)">${chosen}/${total}</b> repas prévus</span></div>${fromReview ? '<button type="button" class="link" data-wdone style="padding:8px 4px">Passer</button>' : '<button type="button" class="icon-btn" data-close aria-label="Fermer">✕</button>'}</div>
+        <div class="thin"><div style="width:${Math.round(chosen / total * 100)}%"></div></div>
+        <div class="days" role="tablist">${days.map((d) => `<button type="button" class="day-tab" role="tab" data-wday="${d}" aria-current="${d === cur}"><span>${esc(fmtDay(d, { weekday: 'short' }).replace('.', ''))}</span><b>${parseDay(d).getDate()}</b><span class="pips"><i class="${planned(d, 'midi') ? 'on' : ''}"></i><i class="${planned(d, 'soir') ? 'on' : ''}"></i></span></button>`).join('')}</div>
+      </div>
+      <div class="fs-body" id="wBody">
+        <div><h2 style="font-size:26px">${esc(cap(fmtDay(cur)))}</h2><span class="small muted">Touche une idée pour la choisir${S.partner ? ` : ${esc(S.partner.first_name)} la verra aussi` : ''}. Les choix respectent vos allergies et régimes.</span></div>
+        ${slotHtml(cur, 'midi')}${slotHtml(cur, 'soir')}
+      </div>
+      <div class="fs-foot">
+        ${next ? `<button type="button" class="btn ghost" data-wday="${next}">${esc(cap(fmtDay(next, { weekday: 'long' })))} ›</button>` : (fromReview ? '<button type="button" class="btn ghost" data-wdone>Terminer</button>' : '<button type="button" class="btn ghost" data-close>Fermer</button>')}
+        <button type="button" class="btn" id="wShop">🛒 Courses${recipes ? ` · ${recipes}` : ''}</button>
+      </div>`;
+  };
+  const save = async (d, slot, patch) => {
+    const m = mealRow(meals, d, slot);
+    const row = { ...patch, updated_by: S.me.id, updated_at: new Date().toISOString() };
+    const res = m ? await sb.from('meals').update(row).eq('id', m.id)
+      : await sb.from('meals').insert({ tandem_id: S.me.tandem_id, member_id: null, day: d, slot, cheat: false, ...row });
+    if (res.error) return fail(res.error, 'Enregistrement impossible');
+    await refresh(true);
+  };
+  const clear = async (d, slot) => { const m = mealRow(meals, d, slot); if (!m) return; const { error } = await sb.from('meals').delete().eq('id', m.id); if (error) return fail(error, 'Suppression impossible'); await refresh(true); };
+  let root;
+  const paint = (keepScroll = false) => {
+    const top = root.querySelector('#wBody')?.scrollTop || 0;
+    root.innerHTML = html(); bind();
+    if (keepScroll) root.querySelector('#wBody').scrollTop = top;
+    root.querySelector('.day-tab[aria-current="true"]')?.scrollIntoView({ block: 'nearest', inline: 'center' });
+  };
+  const refresh = async (keep) => { try { await load(); } catch (e) { return fail(e, 'Chargement impossible'); } paint(keep); };
+  const bind = () => {
+    root.querySelectorAll('[data-wday]').forEach((b) => b.onclick = () => { cur = b.dataset.wday; paint(); });
+    root.querySelectorAll('[data-wpick]').forEach((b) => b.onclick = () => {
+      const [d, slot, id] = b.dataset.wpick.split('|'); const m = mealRow(meals, d, slot);
+      if (m?.recipe_id === id && m.status === 'choisi') return clear(d, slot);
+      save(d, slot, { recipe_id: id, status: 'choisi', eaten_text: null, kind: null, cheat: false });
+    });
+    root.querySelectorAll('[data-wx]').forEach((b) => b.onclick = () => {
+      const [d, key, id] = b.dataset.wx.split('|'); const m = mealRow(meals, d, key);
+      if (m?.recipe_id === id) return clear(d, key);
+      save(d, key, { recipe_id: id, status: 'choisi' });
+    });
+    root.querySelectorAll('[data-wmore]').forEach((b) => b.onclick = () => { const k = b.dataset.wmore; seeds[k] = (seeds[k] || 0) + 1; paint(true); });
+    root.querySelectorAll('[data-wext]').forEach((b) => b.onclick = () => { const k = b.dataset.wext; if (openExtras.has(k)) openExtras.delete(k); else openExtras.add(k); paint(true); });
+    root.querySelectorAll('[data-wskip]').forEach((b) => b.onclick = () => {
+      const [d, slot] = b.dataset.wskip.split('|');
+      if (mealRow(meals, d, slot)?.status === 'saute') return clear(d, slot);
+      save(d, slot, { recipe_id: null, status: 'saute', eaten_text: null, kind: null, cheat: false });
+    });
+    root.querySelectorAll('[data-wsee]').forEach((b) => b.onclick = async () => { await showRecipe(b.dataset.wsee); addBack(() => weekMenusModal(week, fromReview, cur)); });
+    root.querySelector('#wShop').onclick = () => shoppingModal(week, () => weekMenusModal(week, fromReview, cur), fromReview);
+    root.querySelectorAll('[data-wdone]').forEach((b) => b.onclick = () => weekReady(meals.some((m) => m.recipe_id || m.status === 'saute')));
+  };
+  try { await load(); } catch (e) { return fail(e, 'Chargement impossible'); }
+  openFull((fs) => { root = fs; paint(); });
+}
+// Fin du point de la semaine : petit écran d'attente avec messages qui défilent, puis retour à l'accueil.
+function weekReady(withMenus) {
+  const msgs = [['🔧', 'Mise à jour du programme…'], ['🗓️', 'Fabrication de ta semaine…'], withMenus ? ['🥗', 'On prépare tes menus…'] : ['💪', 'On ajuste tes séances…'], ['🎉', 'Ta semaine est prête !']];
+  openFull((fs) => {
+    fs.innerHTML = `<div class="ready"><div class="ready-ring"><span id="rdIc">${msgs[0][0]}</span></div><h2 id="rdTx">${msgs[0][1]}</h2><div class="thin" style="width:min(260px,70%)"><div id="rdBar" style="width:8%;transition:width .7s ease"></div></div><span class="muted">${S.partner ? `${esc(S.partner.first_name)} verra aussi la nouvelle semaine.` : 'Bonne semaine !'}</span></div>`;
+    let k = 0;
+    const tick = () => {
+      k++;
+      if (k >= msgs.length) { closeModal(); go('today'); return; }
+      const ic = fs.querySelector('#rdIc'); const tx = fs.querySelector('#rdTx'); if (!ic) return;
+      ic.textContent = msgs[k][0]; tx.textContent = msgs[k][1];
+      [ic, tx].forEach((el) => { el.style.animation = 'none'; void el.offsetWidth; el.style.animation = ''; });
+      fs.querySelector('#rdBar').style.width = `${Math.round((k + 1) / msgs.length * 100)}%`;
+      if (k === msgs.length - 1) fs.querySelector('.ready').classList.add('done');
+      setTimeout(tick, k === msgs.length - 1 ? 1100 : 750);
+    };
+    requestAnimationFrame(() => { fs.querySelector('#rdBar').style.width = `${Math.round(1 / msgs.length * 100)}%`; });
+    setTimeout(tick, 750);
+  });
+}
+// Bouton « Retour » ajouté en bas d'une fiche ouverte depuis les menus de la semaine.
+function addBack(fn) {
+  const sheet = $modal.querySelector('.sheet'); if (!sheet) return;
+  const b = document.createElement('button'); b.className = 'btn ghost'; b.textContent = '‹ Retour aux menus'; b.onclick = fn;
+  sheet.appendChild(b);
+}
+async function shoppingModal(week, back, fromReview = false) {
+  const days = menuDays(week);
+  const { data: rows, error } = await sb.from('meals').select('day,slot,recipe_id,status').eq('tandem_id', S.me.tandem_id).gte('day', days[0]).lte('day', days[days.length - 1]).eq('status', 'choisi').not('recipe_id', 'is', null);
+  if (error) return fail(error, 'Chargement impossible');
+  const planned = (rows || []).map((m) => ({ ...m, recipe: S.recipes.find((r) => r.id === m.recipe_id) })).filter((m) => m.recipe).sort((a, b) => (a.day + a.slot).localeCompare(b.day + b.slot));
+  const { data: ingRows, error: e2 } = planned.length ? await sb.from('recipe_ingredients').select('recipe_id,position,label,qty,unit,ingredient_id').in('recipe_id', [...new Set(planned.map((m) => m.recipe_id))]).order('position') : { data: [] };
+  if (e2) return fail(e2, 'Chargement impossible');
+  const byRecipe = {}; (ingRows || []).forEach((l) => (byRecipe[l.recipe_id] ||= []).push(l));
+  const store = `tf_courses_${week}`;
+  const st = { portions: S.partner ? 2 : 1, skip: [], done: [], ...(() => { try { return JSON.parse(localStorage.getItem(store) || '{}'); } catch { return {}; } })() };
+  const persist = () => { try { localStorage.setItem(store, JSON.stringify(st)); } catch {} };
+  const label = (m) => `${cap(fmtDay(m.day, { weekday: 'short', day: 'numeric' }).replace('.', ''))} ${m.slot.startsWith('midi') ? 'midi' : 'soir'}${m.slot.endsWith('_entree') ? ' · entrée' : m.slot.endsWith('_dessert') ? ' · dessert' : ''}`;
+  const keyOf = (m) => `${m.day}|${m.slot}`;
+  let groups = [];
+  const paint = (root) => {
+    const top = root.querySelector('.fs-body')?.scrollTop || 0;
+    const used = planned.filter((m) => !st.skip.includes(keyOf(m)));
+    groups = buildShoppingList(used.map((m) => ({ recipe: m.recipe, portions: st.portions })), byRecipe);
+    const all = groups.reduce((n, g) => n + g.items.length, 0);
+    const left = groups.reduce((n, g) => n + g.items.filter((i) => !st.done.includes(i.key)).length, 0);
+    root.innerHTML = `<div class="fs-head">
+        <div class="fs-top">${back ? '<button type="button" class="icon-btn" id="sBack" aria-label="Retour aux menus">‹</button>' : ''}<div class="ttl"><h2>Liste de courses</h2><span class="small muted">Semaine du ${esc(fmtDay(week, { day: 'numeric', month: 'long' }))} · <b style="color:var(--ink)">${left}</b> article${left > 1 ? 's' : ''} sur ${all}</span></div><button type="button" class="icon-btn" data-close aria-label="Fermer">✕</button></div>
+        <div class="thin"><div style="width:${all ? Math.round((all - left) / all * 100) : 0}%"></div></div>
+      </div>
+      <div class="fs-body">
+        ${!planned.length ? `<div class="card"><b>Aucun repas choisi pour l'instant</b><span class="small muted">Choisis d'abord quelques recettes dans les menus de la semaine : leurs ingrédients s'additionnent ici.</span>${back ? '<button class="btn sm" id="sBack2" style="align-self:flex-start">Choisir les menus</button>' : ''}</div>` : `
+        <div class="card" style="gap:12px">
+          <div class="row between"><div style="display:flex;flex-direction:column;gap:2px"><b>Personnes par repas</b><span class="small muted">4 pour cuisiner aussi les gamelles</span></div><div class="stepper"><button type="button" data-sp="-1" aria-label="Moins">−</button><b>${st.portions}</b><button type="button" data-sp="1" aria-label="Plus">+</button></div></div>
+          <details><summary class="small" style="cursor:pointer;font-weight:600;color:var(--me)">${used.length} recette${used.length > 1 ? 's' : ''} sur ${planned.length} dans la liste · choisir</summary>
+            <div style="display:flex;flex-direction:column;margin-top:6px">${planned.map((m) => `<label class="shop-item"><input type="checkbox" data-srec="${keyOf(m)}" ${st.skip.includes(keyOf(m)) ? '' : 'checked'}><span class="tx"><small>${esc(label(m))}</small>${esc(m.recipe.name)}</span></label>`).join('')}</div></details>
+        </div>
+        ${groups.map((g) => `<div class="shop-group"><h3>${esc(g.label)}<span class="small muted">${g.items.filter((i) => !st.done.includes(i.key)).length}</span></h3>${g.items.map((i) => { const on = st.done.includes(i.key); return `<label class="shop-item ${on ? 'done' : ''}"><input type="checkbox" data-sit="${esc(i.key)}" ${on ? 'checked' : ''}><span class="tx">${esc(i.text)}<small>${esc(i.from.join(' · '))}</small></span></label>`; }).join('')}</div>`).join('')}
+        <span class="small muted">Quantités additionnées et arrondies au-dessus. Coche ce que tu as déjà ou ce qui est dans le chariot : c'est gardé sur ce téléphone.${st.done.length ? ' <button type="button" class="link small" id="sReset">Tout décocher</button>' : ''}</span>
+        <div class="card" style="gap:10px"><b>📤 Partager la liste</b><span class="small muted">Seuls les articles non cochés partent. « Partager » ouvre le menu du téléphone : Messages, WhatsApp, e-mail, Notes, Keep… Ou directement :</span>
+          <div class="tools"><a class="tool" id="sWa" target="_blank" rel="noopener" style="text-decoration:none">💬 WhatsApp</a><a class="tool" id="sMail" style="text-decoration:none">✉️ E-mail</a><a class="tool" id="sSms" style="text-decoration:none">📱 SMS</a></div>
+          <details><summary class="small" style="cursor:pointer;font-weight:600;color:var(--me)">Avoir des cases à cocher dans Notes ou Keep</summary><span class="small muted" style="display:block;margin-top:6px">Dans Notes (iPhone) : sélectionne tout, puis touche l'icône liste à cocher. Dans Keep (Android) : menu ⋮ › « Afficher les cases à cocher ».</span></details></div>`}
+      </div>
+      <div class="fs-foot">${planned.length ? '<button type="button" class="btn ghost" id="sCopy" style="flex:0 0 auto">Copier</button><button type="button" class="btn" id="sShare">📤 Partager la liste</button>' : `<button type="button" class="btn ghost" data-close>Fermer</button>`}</div>
+      ${fromReview ? '<button type="button" class="link" id="sDone" style="align-self:center;padding:0 0 calc(12px + var(--safe-b))">Terminer le point de la semaine ›</button>' : ''}`;
+    root.querySelector('.fs-body').scrollTop = top;
+    root.querySelectorAll('[data-sp]').forEach((b) => b.onclick = () => { st.portions = Math.min(8, Math.max(1, st.portions + Number(b.dataset.sp))); persist(); paint(root); });
+    root.querySelectorAll('[data-srec]').forEach((b) => b.onchange = () => { const k = b.dataset.srec; st.skip = b.checked ? st.skip.filter((x) => x !== k) : [...st.skip, k]; persist(); paint(root); });
+    root.querySelectorAll('[data-sit]').forEach((b) => b.onchange = () => { const k = b.dataset.sit; st.done = b.checked ? [...st.done, k] : st.done.filter((x) => x !== k); persist(); paint(root); });
+    root.querySelector('#sReset')?.addEventListener('click', () => { st.done = []; persist(); paint(root); });
+    const listText = () => {
+      const remaining = groups.map((g) => ({ ...g, items: g.items.filter((i) => !st.done.includes(i.key)) })).filter((g) => g.items.length);
+      return shoppingText(remaining, `Courses semaine du ${fmtDay(week, { day: 'numeric', month: 'long' })} (${st.portions} pers.)`);
+    };
+    const copy = async (text) => {
+      try { await navigator.clipboard.writeText(text); toast('Liste copiée : colle-la dans Notes ou Keep'); }
+      catch { const ta = document.createElement('textarea'); ta.value = text; document.body.appendChild(ta); ta.select(); try { document.execCommand('copy'); toast('Liste copiée'); } catch { toast('Copie impossible sur cet appareil'); } ta.remove(); }
+    };
+    root.querySelector('#sCopy')?.addEventListener('click', () => copy(listText()));
+    const subject = `Courses semaine du ${fmtDay(week, { day: 'numeric', month: 'long' })}`;
+    const wa = root.querySelector('#sWa'); if (wa) wa.href = `https://wa.me/?text=${encodeURIComponent(listText())}`;
+    const ml = root.querySelector('#sMail'); if (ml) ml.href = `mailto:?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(listText())}`;
+    const sm = root.querySelector('#sSms'); if (sm) sm.href = `sms:?&body=${encodeURIComponent(listText())}`;
+    root.querySelector('#sShare')?.addEventListener('click', async () => {
+      const text = listText();
+      // Texte seul (sans « title ») : sinon certaines applis de notes le répètent en double.
+      if (navigator.share) { try { await navigator.share({ text }); return; } catch (e) { if (e?.name === 'AbortError') return; } }
+      copy(text);
+    });
+    root.querySelector('#sDone')?.addEventListener('click', () => weekReady(true));
+    root.querySelector('#sBack')?.addEventListener('click', back);
+    root.querySelector('#sBack2')?.addEventListener('click', back);
+  };
+  openFull((fs) => paint(fs));
 }
 
 // ---------- Recommencer le programme (accord du binôme) ----------

@@ -265,15 +265,16 @@ export function eligibleRecipes(recipes, allergenMap, members) {
 }
 
 // Entrées et desserts facultatifs : 3 idées de saison qui tournent chaque jour.
-export function courseChoices(pool, dayStr, key) {
+export function courseChoices(pool, dayStr, key, seed = '') {
   const s = season(dayStr);
   const inSeason = (r) => (r.season || []).includes('toutes') || (r.season || []).includes(s);
   const base = pool.filter(inSeason).length >= 3 ? pool.filter(inSeason) : pool;
-  return [...base].sort((a, b) => hash(dayStr + key + a.id) - hash(dayStr + key + b.id)).slice(0, 3);
+  return [...base].sort((a, b) => hash(dayStr + key + seed + a.id) - hash(dayStr + key + seed + b.id)).slice(0, 3);
 }
 
 // 3 propositions "similaires" pour un créneau : une principale + 2 de la même famille.
-export function mealChoices(pool, dayStr, slot) {
+// seed (facultatif) donne d'autres propositions pour le même jour (« Autres idées »).
+export function mealChoices(pool, dayStr, slot, seed = '') {
   const s = season(dayStr);
   const friday = parseDay(dayStr).getDay() === 5;
   const inSeason = (r) => (r.season || []).includes('toutes') || (r.season || []).includes(s);
@@ -287,7 +288,7 @@ export function mealChoices(pool, dayStr, slot) {
   }
   if (!base.length) base = pool;
   if (!base.length) return [];
-  const sorted = [...base].sort((a, b) => hash(dayStr + slot + a.id) - hash(dayStr + slot + b.id));
+  const sorted = [...base].sort((a, b) => hash(dayStr + slot + seed + a.id) - hash(dayStr + slot + seed + b.id));
   const main = sorted[0];
   const same = sorted.filter((r) => r !== main && r.protein === main.protein);
   const sameDish = sorted.filter((r) => r !== main && !same.includes(r) && r.dish_type === main.dish_type);
