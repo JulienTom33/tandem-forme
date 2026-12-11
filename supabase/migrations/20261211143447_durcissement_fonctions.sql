@@ -1,5 +1,5 @@
 -- Durcissement des fonctions appelables par les utilisateurs connectés (audit du 2026-12-11).
--- NON APPLIQUÉE en production : à relire, puis à appliquer volontairement.
+-- Appliquée en production le 2026-12-11 (version 20261211143447).
 --
 -- Constat : les 8 fonctions signalées par l'outil d'alerte Supabase (SECURITY DEFINER exécutables
 -- par « authenticated ») sont voulues : l'appli les appelle en RPC. Toutes ont search_path = '' et
