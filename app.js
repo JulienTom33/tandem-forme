@@ -75,6 +75,13 @@ function openModal(html, onMount) {
   onMount && onMount($modal.querySelector('.sheet'));
 }
 function closeModal() { $modal.hidden = true; $modal.innerHTML = ''; }
+// Fondu en bas des zones qui défilent tant qu'il reste du contenu à voir (les barres de défilement sont masquées).
+function markScroll() {
+  $modal.querySelectorAll('.sheet:not(.full), .fs-body').forEach((el) => el.classList.toggle('more', el.scrollHeight - el.clientHeight - el.scrollTop > 8));
+}
+$modal.addEventListener('scroll', markScroll, true);
+new MutationObserver(() => requestAnimationFrame(markScroll)).observe($modal, { childList: true, subtree: true });
+window.addEventListener('resize', markScroll);
 function formData(form) { return Object.fromEntries(new FormData(form).entries()); }
 function setTheme() {
   document.documentElement.style.setProperty('--me', meColor());
@@ -2127,54 +2134,105 @@ const RQ = [
   ['duree', 'La durée des séances ?', ['Trop courte', 'Parfaite', 'Trop longue']],
   ['nombre', 'Le nombre de séances par semaine ?', ['Pas assez', 'Parfait', 'Trop']],
 ];
-async function reviewModal(week) {
+async function reviewModal(week, prevAns = null, startStep = 0) {
   const end = addDays(week, 6);
   const days = [0, 1, 2, 3, 4, 5, 6].map((i) => addDays(week, i));
   const [{ data: checks }, { data: prev }] = await Promise.all([
     sb.from('checks').select('day,session_key,feeling').eq('member_id', S.me.id).gte('day', week).lte('day', end),
-    sb.from('weekly_reviews').select('*').eq('member_id', S.me.id).eq('week_start', week).maybeSingle(),
+    prevAns ? { data: null } : sb.from('weekly_reviews').select('*').eq('member_id', S.me.id).eq('week_start', week).maybeSingle(),
   ]);
   const mine = days.flatMap((d) => (planDay(d)?.sessions || []).filter((s) => forOf(s).includes(S.me.id) && s.key !== 'respiration' && !s.optional).map((s) => ({ ...s, day: d })));
   const done = mine.filter((s) => (checks || []).some((c) => c.day === s.day && c.session_key === s.key)).length;
   const exos = [...new Set(mine.flatMap((s) => s.per?.[S.me.id] || []))];
   const hasRun = mine.some((s) => s.key === 'course');
-  const ans = { ...(prev?.answers || {}) };
-  const a = availOf(S.me); const fit = S.me.fitness || {}; const excluded = new Set(fit.excluded || []);
-  openModal(`<h2>Le point de la semaine</h2>
-    <span class="small muted">Semaine du ${esc(fmtDay(week, { day: 'numeric', month: 'long' }))} · ${done} séance${done > 1 ? 's' : ''} faite${done > 1 ? 's' : ''} sur ${mine.length}. Réponds en 1 minute : le programme s'adapte à partir de lundi.</span>
-    ${RQ.map(([id, q, opts]) => `<div><b class="small">${q}</b><div class="chips" style="margin-top:6px">${opts.map((o, i) => `<button type="button" class="chip" data-q="${id}" data-v="${i}" aria-pressed="${ans[id] === i}">${o}</button>`).join('')}</div>
-      ${id === 'duree' ? `<div class="chips" id="dureeNew" style="margin-top:6px" hidden>${[20, 30, 45, 60].map((m) => `<button type="button" class="chip" data-nmin="${m}" aria-pressed="${a.minutes === m}">${m} min</button>`).join('')}</div>` : ''}
-      ${id === 'nombre' ? `<div class="chips" id="nombreNew" style="margin-top:6px" hidden>${[1, 2, 3, 4, 5, 6].map((n) => `<button type="button" class="chip" data-nses="${n}" aria-pressed="${a.sessions === n}">${n} par semaine</button>`).join('')}</div>` : ''}</div>`).join('')}
-    ${hasRun ? `<div><b class="small">La course (plan Couch to 5K) ?</b><div class="chips" style="margin-top:6px">${['Trop facile', 'Bien', 'Trop dure'].map((o, i) => `<button type="button" class="chip" data-q="course" data-v="${i}" aria-pressed="${ans.course === i}">${o}</button>`).join('')}</div></div>` : ''}
-    ${exos.length ? `<div><b class="small">Les exercices de renfo : lesquels changer ?</b><span class="small muted" style="display:block">Touche ceux que tu n'aimes pas ou qui ne te vont pas : ils seront remplacés.</span><div class="chips" style="margin-top:6px">${exos.map((n) => `<button type="button" class="chip" data-ex="${esc(n)}" aria-pressed="${excluded.has(n)}">👎 ${esc(variantFor(n, levelOf(S.me), S.me))}</button>`).join('')}</div></div>` : ''}
-    <div><b class="small">Tes douleurs ou gênes ont-elles changé ?</b><div class="chips" style="margin-top:6px">${['Non, rien de nouveau', 'Oui, je mets à jour'].map((o, i) => `<button type="button" class="chip" data-q="douleur" data-v="${i}" aria-pressed="${ans.douleur === i}">${o}</button>`).join('')}</div>
-      <div id="rvBody" hidden style="margin-top:8px;display:flex;flex-direction:column;gap:8px"><span class="small muted">Touche les zones qui font mal maintenant ; retire celles qui vont mieux.</span>${bodyMapHtml()}<div id="zones">${((S.me.health || {}).zones || []).map(zoneRow).join('')}</div></div></div>
-    <label class="small">Ce qui va, ce qui ne va pas (facultatif)<textarea id="rvNote" placeholder="ex. le mardi c'est compliqué, j'adore le vélo">${esc(ans.note || '')}</textarea></label>
-    <button class="btn" id="rvNext">Voir ce qui va changer</button>`, (root) => {
-    root.querySelectorAll('[data-q]').forEach((b) => b.onclick = () => {
-      ans[b.dataset.q] = Number(b.dataset.v);
-      root.querySelectorAll(`[data-q="${b.dataset.q}"]`).forEach((x) => x.setAttribute('aria-pressed', x === b));
-      if (b.dataset.q === 'duree') root.querySelector('#dureeNew').hidden = ans.duree === 1;
-      if (b.dataset.q === 'nombre') root.querySelector('#nombreNew').hidden = ans.nombre === 1;
-      if (b.dataset.q === 'douleur') root.querySelector('#rvBody').hidden = ans.douleur !== 1;
+  const ans = { ...(prevAns || prev?.answers || {}) };
+  const a = availOf(S.me); const fit = S.me.fitness || {};
+  if (!Array.isArray(ans.excluded)) ans.excluded = exos.filter((n) => (fit.excluded || []).includes(n));
+  if (ans.minutes == null) ans.minutes = a.minutes;
+  if (ans.sessions == null) ans.sessions = a.sessions;
+  const Q = Object.fromEntries(RQ.map(([id, q, opts]) => [id, { q, opts }]));
+  const HELP = {
+    global: 'Pense à l\'ensemble de la semaine, pas seulement à la dernière séance.',
+    forme: 'Courbatures, sommeil, énergie au quotidien.',
+    duree: 'Si tu changes, choisis la nouvelle durée juste en dessous.',
+    nombre: 'Si tu changes, choisis le nouveau rythme juste en dessous.',
+    course: 'Le plan avance d\'une semaine à chaque fois ; on peut sauter ou refaire une semaine.',
+  };
+  const steps = ['global', 'forme', 'duree', 'nombre', ...(hasRun ? ['course'] : []), ...(exos.length ? ['exos'] : []), 'douleur', 'note'];
+  let i = Math.min(startStep, steps.length - 1);
+  let root;
+  const opt = (id, label, v, sub = '') => `<button type="button" class="pick" data-a="${id}" data-v="${v}" aria-pressed="${ans[id] === v}"><span class="t"><b>${esc(label)}</b>${sub ? `<span class="small muted">${esc(sub)}</span>` : ''}</span><span class="radio">${ans[id] === v ? '✓' : ''}</span></button>`;
+  const bodyOf = (id) => {
+    if (Q[id] || id === 'course') {
+      const q = id === 'course' ? 'La course (plan Couch to 5K) ?' : Q[id].q;
+      const opts = id === 'course' ? ['Trop facile', 'Bien', 'Trop dure'] : Q[id].opts;
+      const extra = id === 'duree' && ans.duree != null && ans.duree !== 1
+        ? `<div class="card" style="gap:10px"><b class="small">Nouvelle durée des séances</b><div class="chips">${[20, 30, 45, 60].map((m) => `<button type="button" class="chip" data-nmin="${m}" aria-pressed="${ans.minutes === m}">${m} min</button>`).join('')}</div></div>`
+        : id === 'nombre' && ans.nombre != null && ans.nombre !== 1
+          ? `<div class="card" style="gap:10px"><b class="small">Combien de séances par semaine ?</b><div class="chips">${[1, 2, 3, 4, 5, 6].map((n) => `<button type="button" class="chip" data-nses="${n}" aria-pressed="${ans.sessions === n}">${n}</button>`).join('')}</div></div>` : '';
+      return `<div><h2 style="font-size:28px">${esc(q)}</h2><span class="muted">${esc(HELP[id] || '')}</span></div>
+        <div style="display:flex;flex-direction:column;gap:10px">${opts.map((o, v) => opt(id, o, v)).join('')}</div>${extra}`;
+    }
+    if (id === 'exos') return `<div><h2 style="font-size:28px">Des exercices à changer ?</h2><span class="muted">Touche ceux que tu n'aimes pas ou qui ne te vont pas : ils seront remplacés. Sinon, passe.</span></div>
+      <div style="display:flex;flex-direction:column;gap:10px">${exos.map((n) => { const on = ans.excluded.includes(n); return `<button type="button" class="pick" data-ex="${esc(n)}" aria-pressed="${on}"><span class="t"><b>${esc(variantFor(n, levelOf(S.me), S.me))}</b><span class="small muted">${on ? 'Sera remplacé' : 'On garde'}</span></span><span class="radio">${on ? '✓' : ''}</span></button>`; }).join('')}</div>`;
+    if (id === 'douleur') {
+      const zones = ans.zonesNew || ((S.me.health || {}).zones || []);
+      return `<div><h2 style="font-size:28px">Tes douleurs ont-elles changé ?</h2><span class="muted">Le programme retire les exercices à risque pour les zones sensibles.</span></div>
+        <div style="display:flex;flex-direction:column;gap:10px">${opt('douleur', 'Non, rien de nouveau', 0)}${opt('douleur', 'Oui, je mets à jour', 1)}</div>
+        ${ans.douleur === 1 ? `<div style="display:flex;flex-direction:column;gap:10px"><span class="small muted">Touche les zones qui font mal maintenant ; retire celles qui vont mieux.</span>${bodyMapHtml()}<div id="zones">${zones.map(zoneRow).join('')}</div></div>` : ''}`;
+    }
+    return `<div><h2 style="font-size:28px">Un mot sur ta semaine ?</h2><span class="muted">Facultatif. Ce qui va, ce qui ne va pas : ça aide à ajuster.</span></div>
+      <textarea id="rvNote" rows="5" placeholder="ex. le mardi c'est compliqué, j'adore le vélo">${esc(ans.note || '')}</textarea>`;
+  };
+  const required = (id) => (id === 'global' || id === 'forme') && ans[id] == null;
+  const answered = (id) => (id === 'exos' || id === 'note' ? true : ans[id] != null);
+  const keep = () => {
+    const id = steps[i];
+    if (id === 'note') ans.note = root.querySelector('#rvNote')?.value.trim().slice(0, 1000) || '';
+    if (id === 'douleur' && ans.douleur === 1 && root.querySelector('#zones')) ans.zonesNew = readZones(root);
+  };
+  const finish = () => {
+    keep();
+    if (ans.global == null || ans.forme == null) { i = ans.global == null ? 0 : 1; paint(); return toast('Réponds au moins aux deux premières questions'); }
+    ans.kept = exos.filter((n) => !ans.excluded.includes(n));
+    if (ans.douleur !== 1) ans.zonesNew = null;
+    if (ans.duree == null || ans.duree === 1) ans.minutes = a.minutes;
+    if (ans.nombre == null || ans.nombre === 1) ans.sessions = a.sessions;
+    reviewSummary(week, ans, steps.length - 1);
+  };
+  const paint = () => {
+    const id = steps[i]; const last = i === steps.length - 1;
+    root.innerHTML = `<div class="fs-head">
+        <div class="fs-top">${i ? '<button type="button" class="icon-btn" data-prev aria-label="Question précédente">‹</button>' : ''}<div class="ttl"><h2>Le point de la semaine</h2><span class="small muted">Question ${i + 1} sur ${steps.length} · semaine du ${esc(fmtDay(week, { day: 'numeric', month: 'long' }))}</span></div><button type="button" class="icon-btn" data-close aria-label="Fermer">✕</button></div>
+        <div class="thin"><div style="width:${Math.round((i + 1) / steps.length * 100)}%"></div></div>
+      </div>
+      <div class="fs-body">
+        ${i === 0 ? `<div class="next-hint"><span style="font-size:22px" aria-hidden="true">${done >= mine.length && mine.length ? '🏆' : '💪'}</span><span><b>${done} séance${done > 1 ? 's' : ''} faite${done > 1 ? 's' : ''} sur ${mine.length}</b><br><span class="muted">1 minute de questions : le programme s'adapte à partir de lundi.</span></span></div>` : ''}
+        ${bodyOf(id)}
+      </div>
+      <div class="fs-foot">
+        ${i ? '<button type="button" class="btn ghost" data-prev style="flex:0 0 auto">Retour</button>' : ''}
+        <button type="button" class="btn" id="rvNext" ${required(id) ? 'disabled' : ''}>${last ? 'Voir ce qui va changer' : answered(id) || required(id) ? 'Suivant' : 'Passer'}</button>
+      </div>`;
+    bind();
+  };
+  const go = (n) => { keep(); i = Math.max(0, Math.min(steps.length - 1, n)); paint(); };
+  const bind = () => {
+    root.querySelectorAll('[data-prev]').forEach((b) => b.onclick = () => go(i - 1));
+    root.querySelector('#rvNext').onclick = () => (i === steps.length - 1 ? finish() : go(i + 1));
+    root.querySelectorAll('[data-a]').forEach((b) => b.onclick = () => {
+      const id = b.dataset.a; ans[id] = Number(b.dataset.v);
+      const needsMore = (id === 'duree' || id === 'nombre' || id === 'douleur') && ans[id] !== (id === 'douleur' ? 0 : 1);
+      if (id === 'douleur' && ans.douleur === 1 && !ans.zonesNew) ans.zonesNew = [...((S.me.health || {}).zones || [])];
+      paint();
+      if (!needsMore && i < steps.length - 1) setTimeout(() => { if (steps[i] === id) go(i + 1); }, 220);
     });
+    root.querySelectorAll('[data-nmin]').forEach((b) => b.onclick = () => { ans.minutes = Number(b.dataset.nmin); paint(); });
+    root.querySelectorAll('[data-nses]').forEach((b) => b.onclick = () => { ans.sessions = Number(b.dataset.nses); paint(); });
+    root.querySelectorAll('[data-ex]').forEach((b) => b.onclick = () => { const n = b.dataset.ex; ans.excluded = ans.excluded.includes(n) ? ans.excluded.filter((x) => x !== n) : [...ans.excluded, n]; paint(); });
     bindZones(root);
-    if (ans.duree != null && ans.duree !== 1) root.querySelector('#dureeNew').hidden = false;
-    if (ans.nombre != null && ans.nombre !== 1) root.querySelector('#nombreNew').hidden = false;
-    const single = (sel) => root.querySelectorAll(sel).forEach((b) => b.onclick = () => root.querySelectorAll(sel).forEach((x) => x.setAttribute('aria-pressed', x === b)));
-    single('[data-nmin]'); single('[data-nses]');
-    root.querySelectorAll('[data-ex]').forEach((b) => b.onclick = () => b.setAttribute('aria-pressed', b.getAttribute('aria-pressed') !== 'true'));
-    root.querySelector('#rvNext').onclick = () => {
-      if (ans.global == null || ans.forme == null) return toast('Réponds au moins aux deux premières questions');
-      ans.note = root.querySelector('#rvNote').value.trim().slice(0, 1000);
-      ans.excluded = [...root.querySelectorAll('[data-ex][aria-pressed=true]')].map((b) => b.dataset.ex);
-      ans.kept = exos.filter((n) => !ans.excluded.includes(n));
-      ans.zonesNew = ans.douleur === 1 ? readZones(root) : null;
-      ans.minutes = ans.duree != null && ans.duree !== 1 ? Number(root.querySelector('[data-nmin][aria-pressed=true]')?.dataset.nmin || a.minutes) : a.minutes;
-      ans.sessions = ans.nombre != null && ans.nombre !== 1 ? Number(root.querySelector('[data-nses][aria-pressed=true]')?.dataset.nses || a.sessions) : a.sessions;
-      reviewSummary(week, ans);
-    };
-  });
+  };
+  openFull((fs) => { root = fs; paint(); });
 }
 // Ce que le point propose de changer ; chaque changement peut être décoché.
 function reviewChanges(ans) {
@@ -2196,20 +2254,22 @@ function reviewChanges(ans) {
   if (ans.global === 2 && !out.some((c) => c.id === 'level')) out.push({ id: 'info', txt: 'Un peu dur, c\'est normal en progressant : on garde le niveau.' });
   return out;
 }
-function reviewSummary(week, ans) {
+function reviewSummary(week, ans, backStep = 0) {
   const changes = reviewChanges(ans);
   const real = changes.filter((c) => c.id !== 'info');
   const ICON = { level: (c) => (c.to > levelOf(S.me) ? '📈' : '📉'), minutes: () => '⏱️', sessions: () => '📅', run: () => '🏃', exclude: () => '🔁', include: () => '↩️', zones: () => '🩹' };
   const split = (t) => { const i = t.indexOf(' : '); return i > 0 && i < 60 ? [t.slice(0, i), t.slice(i + 3)] : [t, '']; };
   const nextMenus = menuDays(menuWeek()).length > 0;
-  openModal(`<h2>Ce qui va changer</h2>
-    <span class="small muted">${real.length ? 'Désactive ce que tu ne veux pas. Ça s\'applique à tes séances à partir de lundi.' : 'Rien à changer cette semaine.'}</span>
-    ${real.length ? `<div class="changes">${changes.map((c, i) => { if (c.id === 'info') return ''; const [t, d] = split(c.txt); return `<label class="change"><span class="ic" aria-hidden="true">${(ICON[c.id] || (() => '✳️'))(c)}</span><span class="tx"><b>${esc(t)}</b>${d ? esc(d) : ''}</span><input type="checkbox" class="switch" data-ch="${i}" checked aria-label="${esc(t)}"></label>`; }).join('')}</div>` : '<div class="notice">Tout roule : on continue comme ça 👍</div>'}
+  const html = `<div class="fs-head"><div class="fs-top"><button type="button" class="icon-btn" id="rvBack" aria-label="Revenir aux questions">‹</button><div class="ttl"><h2>Ce qui va changer</h2><span class="small muted">${real.length ? 'Désactive ce que tu ne veux pas' : 'Rien à changer cette semaine'}</span></div><button type="button" class="icon-btn" data-close aria-label="Fermer">✕</button></div><div class="thin"><div style="width:100%"></div></div></div>
+    <div class="fs-body">
+    ${real.length ? `<span class="muted">Ça s'applique à tes séances à partir de lundi.</span><div class="changes">${changes.map((c, i) => { if (c.id === 'info') return ''; const [t, d] = split(c.txt); return `<label class="change"><span class="ic" aria-hidden="true">${(ICON[c.id] || (() => '✳️'))(c)}</span><span class="tx"><b>${esc(t)}</b>${d ? esc(d) : ''}</span><input type="checkbox" class="switch" data-ch="${i}" checked aria-label="${esc(t)}"></label>`; }).join('')}</div>` : '<div class="next-hint"><span style="font-size:22px" aria-hidden="true">👍</span><span><b>Tout roule</b><br><span class="muted">On continue comme ça, le programme ne change pas.</span></span></div>'}
     ${changes.filter((c) => c.id === 'info').map((c) => `<span class="small muted">${esc(c.txt)}</span>`).join('')}
-    ${nextMenus ? '<div class="next-hint"><span style="font-size:22px" aria-hidden="true">🍽️</span><span><b>Ensuite : les menus de la semaine</b><br><span class="muted">Choisissez vos repas, la liste de courses se fait toute seule.</span></span></div>' : ''}
-    <button class="btn" id="rvApply">${real.length ? 'Appliquer' : 'Enregistrer le point'}${nextMenus ? ' et choisir les menus' : ''}</button>
-    <button class="link" id="rvBack" style="align-self:center;padding:6px">‹ Revenir aux questions</button>`, (root) => {
-    root.querySelector('#rvBack').onclick = () => reviewModal(week);
+    ${nextMenus ? '<div class="card" style="flex-direction:row;align-items:center;gap:12px"><span style="font-size:22px" aria-hidden="true">🍽️</span><span><b>Ensuite : les menus de la semaine</b><br><span class="small muted">Choisissez vos repas, la liste de courses se fait toute seule.</span></span></div>' : ''}
+    </div>
+    <div class="fs-foot"><button class="btn" id="rvApply">${real.length ? 'Appliquer' : 'Enregistrer'}${nextMenus ? ' et choisir les menus' : ''}</button></div>`;
+  openFull((root) => {
+    root.innerHTML = html;
+    root.querySelector('#rvBack').onclick = () => reviewModal(week, ans, backStep);
     root.querySelector('#rvApply').onclick = async (e) => {
       e.target.disabled = true;
       const keep = changes.filter((c, i) => c.id !== 'info' && root.querySelector(`[data-ch="${i}"]`)?.checked);
