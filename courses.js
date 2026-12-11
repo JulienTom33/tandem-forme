@@ -114,6 +114,8 @@ export function buildShoppingList(meals, ingredientsByRecipe) {
   return RAYONS.map(([k, label]) => ({ key: k, label, items: out.filter((i) => i.rayon === k).sort((a, b) => keyName(a.name).localeCompare(keyName(b.name))) })).filter((g) => g.items.length);
 }
 
+// Texte pour Notes (iPhone) ou Keep (Android) : une ligne par article, sans puce, pour que
+// « liste à cocher » (Notes) ou « Afficher les cases » (Keep) transforme chaque ligne en case.
 export function shoppingText(groups, title) {
-  return [title, ...groups.flatMap((g) => ['', g.label.replace(/^\S+\s/, '').toUpperCase(), ...g.items.map((i) => `☐ ${i.text}`)])].join('\n');
+  return [title, ...groups.flatMap((g) => ['', g.label, ...g.items.map((i) => i.text)])].join('\n');
 }

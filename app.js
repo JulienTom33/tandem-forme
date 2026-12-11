@@ -2395,19 +2395,29 @@ async function shoppingModal(week, back) {
             <div style="display:flex;flex-direction:column;margin-top:6px">${planned.map((m) => `<label class="shop-item"><input type="checkbox" data-srec="${keyOf(m)}" ${st.skip.includes(keyOf(m)) ? '' : 'checked'}><span class="tx"><small>${esc(label(m))}</small>${esc(m.recipe.name)}</span></label>`).join('')}</div></details>
         </div>
         ${groups.map((g) => `<div class="shop-group"><h3>${esc(g.label)}<span class="small muted">${g.items.filter((i) => !st.done.includes(i.key)).length}</span></h3>${g.items.map((i) => { const on = st.done.includes(i.key); return `<label class="shop-item ${on ? 'done' : ''}"><input type="checkbox" data-sit="${esc(i.key)}" ${on ? 'checked' : ''}><span class="tx">${esc(i.text)}<small>${esc(i.from.join(' · '))}</small></span></label>`; }).join('')}</div>`).join('')}
-        <span class="small muted">Quantités additionnées et arrondies au-dessus. Coche ce que tu as déjà ou ce qui est dans le chariot : c'est gardé sur ce téléphone.</span>`}
+        <span class="small muted">Quantités additionnées et arrondies au-dessus. Coche ce que tu as déjà ou ce qui est dans le chariot : c'est gardé sur ce téléphone.${st.done.length ? ' <button type="button" class="link small" id="sReset">Tout décocher</button>' : ''}</span>
+        <div class="card" style="gap:6px"><b>📝 Dans Notes ou Keep</b><span class="small muted">« Envoyer » ouvre le partage du téléphone : choisis <b>Notes</b> (iPhone) ou <b>Keep</b> (Android). Seuls les articles non cochés partent.</span><span class="small muted">Pour avoir des cases à cocher : dans Notes, sélectionne tout puis touche l'icône liste à cocher ☑︎ ; dans Keep, menu ⋮ › « Afficher les cases à cocher ».</span></div>`}
       </div>
-      <div class="fs-foot">${planned.length ? '<button type="button" class="btn ghost" id="sReset">Tout décocher</button><button type="button" class="btn" id="sShare">Partager la liste</button>' : `<button type="button" class="btn ghost" data-close>Fermer</button>`}</div>`;
+      <div class="fs-foot">${planned.length ? '<button type="button" class="btn ghost" id="sCopy" style="flex:0 0 auto">Copier</button><button type="button" class="btn" id="sShare">📝 Envoyer (Notes, Keep…)</button>' : `<button type="button" class="btn ghost" data-close>Fermer</button>`}</div>`;
     root.querySelector('.fs-body').scrollTop = top;
     root.querySelectorAll('[data-sp]').forEach((b) => b.onclick = () => { st.portions = Math.min(8, Math.max(1, st.portions + Number(b.dataset.sp))); persist(); paint(root); });
     root.querySelectorAll('[data-srec]').forEach((b) => b.onchange = () => { const k = b.dataset.srec; st.skip = b.checked ? st.skip.filter((x) => x !== k) : [...st.skip, k]; persist(); paint(root); });
     root.querySelectorAll('[data-sit]').forEach((b) => b.onchange = () => { const k = b.dataset.sit; st.done = b.checked ? [...st.done, k] : st.done.filter((x) => x !== k); persist(); paint(root); });
     root.querySelector('#sReset')?.addEventListener('click', () => { st.done = []; persist(); paint(root); });
-    root.querySelector('#sShare')?.addEventListener('click', async () => {
+    const listText = () => {
       const remaining = groups.map((g) => ({ ...g, items: g.items.filter((i) => !st.done.includes(i.key)) })).filter((g) => g.items.length);
-      const text = shoppingText(remaining, `Courses · semaine du ${fmtDay(week, { day: 'numeric', month: 'long' })} (${st.portions} pers.)`);
-      try { if (navigator.share) { await navigator.share({ title: 'Liste de courses', text }); return; } } catch (e) { if (e?.name === 'AbortError') return; }
-      try { await navigator.clipboard.writeText(text); toast('Liste copiée : colle-la où tu veux'); } catch { toast('Partage impossible sur cet appareil'); }
+      return shoppingText(remaining, `Courses semaine du ${fmtDay(week, { day: 'numeric', month: 'long' })} (${st.portions} pers.)`);
+    };
+    const copy = async (text) => {
+      try { await navigator.clipboard.writeText(text); toast('Liste copiée : colle-la dans Notes ou Keep'); }
+      catch { const ta = document.createElement('textarea'); ta.value = text; document.body.appendChild(ta); ta.select(); try { document.execCommand('copy'); toast('Liste copiée'); } catch { toast('Copie impossible sur cet appareil'); } ta.remove(); }
+    };
+    root.querySelector('#sCopy')?.addEventListener('click', () => copy(listText()));
+    root.querySelector('#sShare')?.addEventListener('click', async () => {
+      const text = listText();
+      // Texte seul (sans « title ») : sinon certaines applis de notes le répètent en double.
+      if (navigator.share) { try { await navigator.share({ text }); return; } catch (e) { if (e?.name === 'AbortError') return; } }
+      copy(text);
     });
     root.querySelector('#sBack')?.addEventListener('click', back);
     root.querySelector('#sBack2')?.addEventListener('click', back);
