@@ -166,3 +166,15 @@ label.shop-item{display:flex;flex-direction:row;align-items:center;gap:12px;padd
 #modal .sheet,#modal .fs-body,#modal .days{scrollbar-width:none;-ms-overflow-style:none}
 #modal .sheet::-webkit-scrollbar,#modal .fs-body::-webkit-scrollbar{display:none;width:0;height:0}
 #modal .more{-webkit-mask-image:linear-gradient(to bottom,#000 calc(100% - 48px),rgba(0,0,0,.15));mask-image:linear-gradient(to bottom,#000 calc(100% - 48px),rgba(0,0,0,.15))}
+/* Écran « Ta semaine est prête » */
+.ready{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:18px;padding:24px;text-align:center}
+.ready h2{font-size:26px;min-height:1.2em;animation:rdIn .35s ease}
+.ready-ring{width:116px;height:116px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:48px;position:relative;background:color-mix(in srgb,var(--me) 9%,#fff)}
+.ready-ring::before{content:'';position:absolute;inset:-6px;border-radius:50%;border:5px solid transparent;border-top-color:var(--me);border-right-color:color-mix(in srgb,var(--me) 40%,transparent);animation:rdSpin 1s linear infinite}
+.ready-ring span{animation:rdPop .4s ease}
+.ready.done .ready-ring::before{animation:none;border-color:var(--me)}
+.ready.done .ready-ring{animation:rdPop .5s ease}
+@keyframes rdSpin{to{transform:rotate(360deg)}}
+@keyframes rdPop{0%{transform:scale(.6);opacity:0}60%{transform:scale(1.12);opacity:1}100%{transform:scale(1)}}
+@keyframes rdIn{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+@media (prefers-reduced-motion:reduce){.ready-ring::before,.ready-ring,.ready-ring span,.ready h2{animation:none}}

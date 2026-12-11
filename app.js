@@ -2264,14 +2264,16 @@ function reviewSummary(week, ans, backStep = 0) {
     <div class="fs-body">
     ${real.length ? `<span class="muted">Ça s'applique à tes séances à partir de lundi.</span><div class="changes">${changes.map((c, i) => { if (c.id === 'info') return ''; const [t, d] = split(c.txt); return `<label class="change"><span class="ic" aria-hidden="true">${(ICON[c.id] || (() => '✳️'))(c)}</span><span class="tx"><b>${esc(t)}</b>${d ? esc(d) : ''}</span><input type="checkbox" class="switch" data-ch="${i}" checked aria-label="${esc(t)}"></label>`; }).join('')}</div>` : '<div class="next-hint"><span style="font-size:22px" aria-hidden="true">👍</span><span><b>Tout roule</b><br><span class="muted">On continue comme ça, le programme ne change pas.</span></span></div>'}
     ${changes.filter((c) => c.id === 'info').map((c) => `<span class="small muted">${esc(c.txt)}</span>`).join('')}
-    ${nextMenus ? '<div class="card" style="flex-direction:row;align-items:center;gap:12px"><span style="font-size:22px" aria-hidden="true">🍽️</span><span><b>Ensuite : les menus de la semaine</b><br><span class="small muted">Choisissez vos repas, la liste de courses se fait toute seule.</span></span></div>' : ''}
+    ${nextMenus ? '<div class="card" style="flex-direction:row;align-items:center;gap:12px"><span style="font-size:22px" aria-hidden="true">🍽️</span><span><b>Ensuite : les menus de la semaine</b><br><span class="small muted">Choisissez vos repas, la liste de courses se fait toute seule. Pas le temps ? « Menus plus tard » : vous les retrouverez dans l’onglet Repas.</span></span></div>' : ''}
     </div>
-    <div class="fs-foot"><button class="btn" id="rvApply">${real.length ? 'Appliquer' : 'Enregistrer'}${nextMenus ? ' et choisir les menus' : ''}</button></div>`;
+    <div class="fs-foot">${nextMenus ? '<button class="btn ghost" id="rvLater" style="flex:0 0 auto">Menus plus tard</button>' : ''}<button class="btn" id="rvApply">${nextMenus ? 'Choisir les menus ›' : real.length ? 'Appliquer' : 'Enregistrer'}</button></div>`;
   openFull((root) => {
     root.innerHTML = html;
     root.querySelector('#rvBack').onclick = () => reviewModal(week, ans, backStep);
+    let withMenus = true;
+    root.querySelector('#rvLater')?.addEventListener('click', () => { withMenus = false; root.querySelector('#rvApply').click(); });
     root.querySelector('#rvApply').onclick = async (e) => {
-      e.target.disabled = true;
+      root.querySelectorAll('.fs-foot .btn').forEach((b) => { b.disabled = true; });
       const keep = changes.filter((c, i) => c.id !== 'info' && root.querySelector(`[data-ch="${i}"]`)?.checked);
       const fit = { ...(S.me.fitness || {}) }; const av = { ...availOf(S.me) }; const health = { ...(S.me.health || {}), zones: [...((S.me.health || {}).zones || [])] };
       for (const c of keep) {
@@ -2292,9 +2294,10 @@ function reviewSummary(week, ans, backStep = 0) {
       await sb.from('weekly_reviews').upsert({ member_id: S.me.id, tandem_id: S.me.tandem_id, week_start: week, answers: ans, changes: { applied: keep.map((c) => c.txt) } }, { onConflict: 'member_id,week_start' });
       const nextMon = addDays(week, 7);
       if (keep.length && S.plan) await regenerateFrom(nextMon > today() ? nextMon : addDays(today(), 1));
-      closeModal(); toast(keep.length ? 'Programme adapté' : 'Point enregistré, merci !'); render();
-      // Le point continue avec les menus de la semaine à venir (et la liste de courses).
-      if (menuDays(menuWeek()).length) weekMenusModal(menuWeek(), true);
+      render();
+      // Le point continue avec les menus de la semaine à venir (et la liste de courses), sauf si on les passe.
+      if (withMenus && menuDays(menuWeek()).length) weekMenusModal(menuWeek(), true);
+      else weekReady(false);
     };
   });
 }
@@ -2362,7 +2365,7 @@ async function weekMenusModal(week = menuWeek(), fromReview = false, startDay = 
     const recipes = meals.filter((m) => m.recipe_id && m.status === 'choisi').length;
     const i = days.indexOf(cur); const next = days[i + 1];
     return `<div class="fs-head">
-        <div class="fs-top"><div class="ttl"><h2>Menus de la semaine</h2><span class="small muted">Semaine du ${esc(fmtDay(week, { day: 'numeric', month: 'long' }))} · <b style="color:var(--ink)">${chosen}/${total}</b> repas prévus</span></div><button type="button" class="icon-btn" data-close aria-label="Fermer">✕</button></div>
+        <div class="fs-top"><div class="ttl"><h2>Menus de la semaine</h2><span class="small muted">Semaine du ${esc(fmtDay(week, { day: 'numeric', month: 'long' }))} · <b style="color:var(--ink)">${chosen}/${total}</b> repas prévus</span></div>${fromReview ? '<button type="button" class="link" data-wdone style="padding:8px 4px">Passer</button>' : '<button type="button" class="icon-btn" data-close aria-label="Fermer">✕</button>'}</div>
         <div class="thin"><div style="width:${Math.round(chosen / total * 100)}%"></div></div>
         <div class="days" role="tablist">${days.map((d) => `<button type="button" class="day-tab" role="tab" data-wday="${d}" aria-current="${d === cur}"><span>${esc(fmtDay(d, { weekday: 'short' }).replace('.', ''))}</span><b>${parseDay(d).getDate()}</b><span class="pips"><i class="${planned(d, 'midi') ? 'on' : ''}"></i><i class="${planned(d, 'soir') ? 'on' : ''}"></i></span></button>`).join('')}</div>
       </div>
@@ -2371,7 +2374,7 @@ async function weekMenusModal(week = menuWeek(), fromReview = false, startDay = 
         ${slotHtml(cur, 'midi')}${slotHtml(cur, 'soir')}
       </div>
       <div class="fs-foot">
-        ${next ? `<button type="button" class="btn ghost" data-wday="${next}">${esc(cap(fmtDay(next, { weekday: 'long' })))} ›</button>` : `<button type="button" class="btn ghost" data-close>${fromReview ? 'Terminer' : 'Fermer'}</button>`}
+        ${next ? `<button type="button" class="btn ghost" data-wday="${next}">${esc(cap(fmtDay(next, { weekday: 'long' })))} ›</button>` : (fromReview ? '<button type="button" class="btn ghost" data-wdone>Terminer</button>' : '<button type="button" class="btn ghost" data-close>Fermer</button>')}
         <button type="button" class="btn" id="wShop">🛒 Courses${recipes ? ` · ${recipes}` : ''}</button>
       </div>`;
   };
@@ -2412,10 +2415,31 @@ async function weekMenusModal(week = menuWeek(), fromReview = false, startDay = 
       save(d, slot, { recipe_id: null, status: 'saute', eaten_text: null, kind: null, cheat: false });
     });
     root.querySelectorAll('[data-wsee]').forEach((b) => b.onclick = async () => { await showRecipe(b.dataset.wsee); addBack(() => weekMenusModal(week, fromReview, cur)); });
-    root.querySelector('#wShop').onclick = () => shoppingModal(week, () => weekMenusModal(week, fromReview, cur));
+    root.querySelector('#wShop').onclick = () => shoppingModal(week, () => weekMenusModal(week, fromReview, cur), fromReview);
+    root.querySelectorAll('[data-wdone]').forEach((b) => b.onclick = () => weekReady(meals.some((m) => m.recipe_id || m.status === 'saute')));
   };
   try { await load(); } catch (e) { return fail(e, 'Chargement impossible'); }
   openFull((fs) => { root = fs; paint(); });
+}
+// Fin du point de la semaine : petit écran d'attente avec messages qui défilent, puis retour à l'accueil.
+function weekReady(withMenus) {
+  const msgs = [['🔧', 'Mise à jour du programme…'], ['🗓️', 'Fabrication de ta semaine…'], withMenus ? ['🥗', 'On prépare tes menus…'] : ['💪', 'On ajuste tes séances…'], ['🎉', 'Ta semaine est prête !']];
+  openFull((fs) => {
+    fs.innerHTML = `<div class="ready"><div class="ready-ring"><span id="rdIc">${msgs[0][0]}</span></div><h2 id="rdTx">${msgs[0][1]}</h2><div class="thin" style="width:min(260px,70%)"><div id="rdBar" style="width:8%;transition:width .7s ease"></div></div><span class="muted">${S.partner ? `${esc(S.partner.first_name)} verra aussi la nouvelle semaine.` : 'Bonne semaine !'}</span></div>`;
+    let k = 0;
+    const tick = () => {
+      k++;
+      if (k >= msgs.length) { closeModal(); go('today'); return; }
+      const ic = fs.querySelector('#rdIc'); const tx = fs.querySelector('#rdTx'); if (!ic) return;
+      ic.textContent = msgs[k][0]; tx.textContent = msgs[k][1];
+      [ic, tx].forEach((el) => { el.style.animation = 'none'; void el.offsetWidth; el.style.animation = ''; });
+      fs.querySelector('#rdBar').style.width = `${Math.round((k + 1) / msgs.length * 100)}%`;
+      if (k === msgs.length - 1) fs.querySelector('.ready').classList.add('done');
+      setTimeout(tick, k === msgs.length - 1 ? 1100 : 750);
+    };
+    requestAnimationFrame(() => { fs.querySelector('#rdBar').style.width = `${Math.round(1 / msgs.length * 100)}%`; });
+    setTimeout(tick, 750);
+  });
 }
 // Bouton « Retour » ajouté en bas d'une fiche ouverte depuis les menus de la semaine.
 function addBack(fn) {
@@ -2423,7 +2447,7 @@ function addBack(fn) {
   const b = document.createElement('button'); b.className = 'btn ghost'; b.textContent = '‹ Retour aux menus'; b.onclick = fn;
   sheet.appendChild(b);
 }
-async function shoppingModal(week, back) {
+async function shoppingModal(week, back, fromReview = false) {
   const days = menuDays(week);
   const { data: rows, error } = await sb.from('meals').select('day,slot,recipe_id,status').eq('tandem_id', S.me.tandem_id).gte('day', days[0]).lte('day', days[days.length - 1]).eq('status', 'choisi').not('recipe_id', 'is', null);
   if (error) return fail(error, 'Chargement impossible');
@@ -2460,7 +2484,8 @@ async function shoppingModal(week, back) {
           <div class="tools"><a class="tool" id="sWa" target="_blank" rel="noopener" style="text-decoration:none">💬 WhatsApp</a><a class="tool" id="sMail" style="text-decoration:none">✉️ E-mail</a><a class="tool" id="sSms" style="text-decoration:none">📱 SMS</a></div>
           <details><summary class="small" style="cursor:pointer;font-weight:600;color:var(--me)">Avoir des cases à cocher dans Notes ou Keep</summary><span class="small muted" style="display:block;margin-top:6px">Dans Notes (iPhone) : sélectionne tout, puis touche l'icône liste à cocher. Dans Keep (Android) : menu ⋮ › « Afficher les cases à cocher ».</span></details></div>`}
       </div>
-      <div class="fs-foot">${planned.length ? '<button type="button" class="btn ghost" id="sCopy" style="flex:0 0 auto">Copier</button><button type="button" class="btn" id="sShare">📤 Partager la liste</button>' : `<button type="button" class="btn ghost" data-close>Fermer</button>`}</div>`;
+      <div class="fs-foot">${planned.length ? '<button type="button" class="btn ghost" id="sCopy" style="flex:0 0 auto">Copier</button><button type="button" class="btn" id="sShare">📤 Partager la liste</button>' : `<button type="button" class="btn ghost" data-close>Fermer</button>`}</div>
+      ${fromReview ? '<button type="button" class="link" id="sDone" style="align-self:center;padding:0 0 calc(12px + var(--safe-b))">Terminer le point de la semaine ›</button>' : ''}`;
     root.querySelector('.fs-body').scrollTop = top;
     root.querySelectorAll('[data-sp]').forEach((b) => b.onclick = () => { st.portions = Math.min(8, Math.max(1, st.portions + Number(b.dataset.sp))); persist(); paint(root); });
     root.querySelectorAll('[data-srec]').forEach((b) => b.onchange = () => { const k = b.dataset.srec; st.skip = b.checked ? st.skip.filter((x) => x !== k) : [...st.skip, k]; persist(); paint(root); });
@@ -2485,6 +2510,7 @@ async function shoppingModal(week, back) {
       if (navigator.share) { try { await navigator.share({ text }); return; } catch (e) { if (e?.name === 'AbortError') return; } }
       copy(text);
     });
+    root.querySelector('#sDone')?.addEventListener('click', () => weekReady(true));
     root.querySelector('#sBack')?.addEventListener('click', back);
     root.querySelector('#sBack2')?.addEventListener('click', back);
   };
