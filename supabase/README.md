@@ -23,7 +23,7 @@ Le code des fonctions SQL en production est lui aussi identique à ces fichiers.
 | 20261125065502 | Import des recettes (lot 3) depuis le dépôt, entrées et desserts |
 | 20261126062715 | Point hebdo, demandes de suppression du programme, RPC `plan_*` |
 | 20261126200814 | Mode couple ou duo, matériel par membre |
-| **20261211150000** | **Durcissement (NON appliquée en production, voir plus bas)** |
+| 20261211143447 | Durcissement des fonctions (appliquée le 2026-12-11 ; mêmes instructions SQL, commentaires plus courts en base) |
 
 Note : la migration 20261125065502 télécharge `data/recettes_lot3.sql` depuis GitHub au moment
 de son exécution (extension `http`, retirée ensuite). Pour rejouer la base ailleurs, exécuter
@@ -60,7 +60,7 @@ Résultat : **aucune fuite entre tandems**. Toutes ont `search_path` vide, aucun
 sans connexion, et chacune se limite au membre ou au tandem de l'appelant via `auth.uid()`.
 C'est l'appli qui les appelle : l'alerte est attendue et peut rester.
 
-La migration `20261211150000_durcissement_fonctions.sql` ajoute des protections, sans changer
+La migration `20261211143447_durcissement_fonctions.sql`, appliquée en production le 2026-12-11, ajoute des protections, sans changer
 l'usage normal :
 
 1. `claim_member` ne rattache un profil qu'à un compte à l'adresse confirmée.
@@ -74,7 +74,7 @@ Testée le 2026-12-11 sur une base Postgres locale (toutes les migrations rejou�
 le transfert de capitaine vers un autre tandem, la décision sur la demande d'un autre tandem
 et les appels sans connexion sont refusés. Cocher une séance déclenche toujours la notification.
 
-**Pour l'appliquer** : SQL Editor de Supabase, coller le fichier, exécuter. Ou `supabase db push`.
+Vérifiée après application : les deux membres se connectent et mettent à jour leur programme normalement.
 
 Autres points relevés, à régler dans le tableau de bord (pas par migration) :
 
