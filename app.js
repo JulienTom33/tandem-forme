@@ -2222,10 +2222,9 @@ async function reviewModal(week, prevAns = null, startStep = 0) {
     root.querySelector('#rvNext').onclick = () => (i === steps.length - 1 ? finish() : go(i + 1));
     root.querySelectorAll('[data-a]').forEach((b) => b.onclick = () => {
       const id = b.dataset.a; ans[id] = Number(b.dataset.v);
-      const needsMore = (id === 'duree' || id === 'nombre' || id === 'douleur') && ans[id] !== (id === 'douleur' ? 0 : 1);
+      
       if (id === 'douleur' && ans.douleur === 1 && !ans.zonesNew) ans.zonesNew = [...((S.me.health || {}).zones || [])];
       paint();
-      if (!needsMore && i < steps.length - 1) setTimeout(() => { if (steps[i] === id) go(i + 1); }, 220);
     });
     root.querySelectorAll('[data-nmin]').forEach((b) => b.onclick = () => { ans.minutes = Number(b.dataset.nmin); paint(); });
     root.querySelectorAll('[data-nses]').forEach((b) => b.onclick = () => { ans.sessions = Number(b.dataset.nses); paint(); });
