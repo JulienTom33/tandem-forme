@@ -8,6 +8,7 @@ import { EXERCISES, SESSIONS, GAINAGE, videoUrl } from './exercises.js';
 import { animSvg, hasAnim, startAnims } from './animations.js';
 import { BREATH, runBreath } from './breath.js';
 import { FRIDGE, FRIDGE_CATS, parseFree, matchRecipes, quickRecipe, allergensOf } from './frigo.js';
+import { buildShoppingList, shoppingText } from './courses.js';
 
 const SUPABASE_URL = 'https://ktrsvnminsogkbxlxjpb.supabase.co';
 const SUPABASE_KEY = 'sb_publishable_KuNRSgfDThA_k2v7eatfUQ_ueIhzOyb';
@@ -809,7 +810,7 @@ function viewGuide() {
     ${sec('Premiers pas', `<p>1. L'un de vous inscrit le tandem avec vos deux e-mails. 2. Chacun reçoit un lien, crée son mot de passe et remplit son profil. 3. Le capitaine crée le programme dans Plus, puis « Matériel et programme ». C'est tout !</p><p>Pour installer l'appli : dans Safari ou Chrome, touchez Partager, puis « Sur l'écran d'accueil ».</p>`, true)}
     ${sec('Le capitaine', `<p>C'est la personne qui a inscrit le tandem. Elle coche le matériel disponible à la maison, choisit la durée (2 à 12 semaines), la date de début et la semaine où la course reprend. Le programme vaut pour vous deux, mais les exercices sont adaptés à chacun selon ses zones fragiles.</p><p>L'autre personne voit les réglages et peut envoyer des suggestions.</p>`)}
     ${sec('Le programme', `<p>Lundi, mercredi et vendredi : renfo maison (échauffement au vélo si vous en avez un). Mardi et jeudi : marche active. Samedi : grande balade ou course douce. Dimanche : étirements. Chaque soir : 5 min de respiration.</p><p>Les séances s'allongent doucement au fil des semaines. Cochez-les dans « Aujourd'hui ». Si une séance ne passe pas, ce n'est pas grave : on reprend le lendemain.</p><p><b>Le niveau</b> (Débutant, Reprise, Intermédiaire, Confirmé) est évalué à l'inscription par 5 questions. Il règle les tours, répétitions, repos, temps de gainage et l'allure en cardio, et débloque des variantes plus dures (pompes classiques, squat sauté, gainage latéral). Après chaque séance cochée, dis si c'était trop dur, bien ou trop facile : l'appli te propose de monter ou descendre de niveau, et de refaire le test toutes les 4 semaines (Mon profil).</p>`)}
-    ${sec('Les repas', `<p>Pour chaque midi et chaque soir : 3 idées de la même famille (même viande ou poisson, même type de plat). Le midi privilégie les plats qui se transportent en gamelle. Le vendredi soir, un plat plaisir fait maison.</p><p>« C'est mangé » valide le repas. « On a mangé autre chose » demande ce que vous avez mangé (pour vous deux ou pour toi seul). Un joker par semaine et par personne pour un repas plaisir, sans culpabilité.</p><p>Les recettes sont prévues pour 4 portions (2 repas pour vous deux, ou 1 repas et 2 gamelles) ; le sélecteur de portions recalcule les quantités.</p>`)}
+    ${sec('Les repas', `<p>Pour chaque midi et chaque soir : 3 idées de la même famille (même viande ou poisson, même type de plat). Le midi privilégie les plats qui se transportent en gamelle. Le vendredi soir, un plat plaisir fait maison.</p><p>« C'est mangé » valide le repas. « On a mangé autre chose » demande ce que vous avez mangé (pour vous deux ou pour toi seul). Un joker par semaine et par personne pour un repas plaisir, sans culpabilité.</p><p>Les recettes sont prévues pour 4 portions (2 repas pour vous deux, ou 1 repas et 2 gamelles) ; le sélecteur de portions recalcule les quantités.</p><p><b>📅 Menus de la semaine et courses</b> (en haut de l'onglet Repas, et à la fin du point de la semaine) : choisissez les repas des prochains jours d'un coup, puis l'appli additionne les ingrédients des recettes choisies en une liste de courses rangée par rayon, à cocher dans le magasin ou à partager.</p>`)}
     ${sec('Frigo, entrées et desserts', `<p><b>🧊 Avec ce qu'on a dans le frigo</b> (sous chaque repas) : coche tes ingrédients, l'appli te propose les recettes de la base qui collent le mieux (avec ce qu'il manque) et compose une recette minute pas à pas. « On fait ça » l'enregistre pour le repas.</p><p><b>Entrée et dessert</b> : totalement facultatifs, dans « ＋ Entrée et dessert » sous chaque repas. Des idées légères qui changent chaque jour, avec la recette et les calories.</p>`)}
     ${sec('Le journal', `<p>Verres d'alcool, verres d'eau, écarts et une note libre, chaque jour. Il est privé par défaut : coche « Partager » si tu veux que ton ou ta partenaire le voie.</p>`)}
     ${sec('Le suivi', `<p>Onglet Suivi : les <b>pas</b>, le <b>sport</b>, le <b>sommeil</b> et le <b>poids</b>, en Jour, Semaine ou Mois, avec des courbes et la comparaison à la période précédente.</p><p>Chaque jour : « Saisir pas et sommeil » (le nombre de pas est dans l'appli Santé de l'iPhone ou Google Fit / Samsung Health sur Android), « Pesée » pour le poids. Les séances du programme cochées comptent automatiquement en minutes de sport ; « + Activité » sert pour le reste : le sport, la durée, la FC moyenne et ton ressenti de 1 (c'était dur) à 5 (très fort).</p><p>La connexion automatique aux montres (Garmin, Polar, Apple Watch) arrive plus tard.</p>`)}
@@ -951,7 +952,7 @@ async function viewToday() {
   $app.innerHTML = header(`Bonjour ${S.me.first_name}`, esc(weekLabel(d)), true) + `
   <div class="wrap">
     ${requestBanner(req)}
-    ${rv ? `<div class="card white" style="border:2px solid var(--me)"><span class="title">📝 Le point de la semaine</span><span class="small">1 minute pour dire ce qui va et ce qui ne va pas : le programme s'adapte (niveau, durée, exercices).</span><button class="btn sm" id="doReview">Faire le point</button></div>` : ''}
+    ${rv ? `<div class="card white" style="border:2px solid var(--me)"><span class="title">📝 Le point de la semaine</span><span class="small">1 minute pour dire ce qui va et ce qui ne va pas : le programme s'adapte (niveau, durée, exercices). Puis vous choisissez les menus de la semaine et faites la liste de courses.</span><button class="btn sm" id="doReview">Faire le point</button></div>` : ''}
     ${S.partner && !S.partner.user_id ? `<div class="notice row between"><span>${esc(S.partner.first_name)} n'a pas encore rejoint le tandem.</span><button class="btn ghost sm" id="resend">Renvoyer le code</button></div>` : ''}
     ${weekTotal ? `<div class="grid2">${people.map((p) => { const tot = plannedFor(p.id, monday) || 1; return `<div class="card"><span class="small">${esc(p.first_name)} · ${Math.min(doneBy(p.id), tot)} / ${tot} séances cette semaine</span><div class="bar" style="background:var(--line)"><div style="width:${Math.round(Math.min(1, doneBy(p.id) / tot) * 100)}%;background:${colorHex(p.color)}"></div></div></div>`; }).join('')}</div>` : ''}
     ${sugg ? `<div class="card white" style="border:2px solid var(--me)"><span class="title">${sugg.retest ? 'Refaire le test de niveau ?' : sugg.to > levelOf(S.me) ? `Passer au niveau ${esc(LEVELS[sugg.to - 1].name)} ?` : `Revenir au niveau ${esc(LEVELS[sugg.to - 1].name)} ?`}</span>
@@ -1022,7 +1023,7 @@ async function viewMeals() {
   const cheats = weekCheats(mealsWeek);
   const friday = parseDay(d).getDay() === 5;
   $app.innerHTML = header('Repas', `Joker de la semaine : ${cheats ? 'utilisé' : 'disponible'}${friday ? ' · ce soir, plaisir fait maison' : ''}`, true) + `
-  <div class="wrap">${['midi', 'soir'].map((slot) => {
+  <div class="wrap"><button class="card white" id="weekMenus" style="border:0;text-align:left;cursor:pointer"><span class="title">📅 Menus de la semaine et courses</span><span class="small muted">Choisis les repas des prochains jours d'un coup, puis obtiens la liste de courses.</span></button>${['midi', 'soir'].map((slot) => {
     const m = meals.find((x) => x.slot === slot && (x.member_id === null || x.member_id === S.me.id));
     const choices = mealChoices(pool, d, slot);
     if (m?.recipe_id && !choices.some((c) => c.id === m.recipe_id)) { const r = S.recipes.find((x) => x.id === m.recipe_id); if (r) { choices.unshift(r); choices.length = Math.min(choices.length, 3); } }
@@ -1044,6 +1045,7 @@ async function viewMeals() {
     </section>`;
   }).join('')}</div>`;
   bindDayNav();
+  document.getElementById('weekMenus').onclick = () => weekMenusModal(mondayOf(d) < mondayOf(today()) ? menuWeek() : mondayOf(d) > mondayOf(today()) ? mondayOf(d) : menuWeek());
   $app.querySelectorAll('section[data-slot]').forEach((sec) => {
     const slot = sec.dataset.slot;
     const m = meals.find((x) => x.slot === slot && (x.member_id === null || x.member_id === S.me.id));
@@ -2174,6 +2176,7 @@ function reviewSummary(week, ans) {
     ${real.length ? `<span class="small muted">Décoche ce que tu ne veux pas. Ça s'applique à tes séances à partir de lundi.</span>` : '<div class="notice">Tout roule : on continue comme ça 👍</div>'}
     ${changes.map((c, i) => c.id === 'info' ? `<span class="small">${esc(c.txt)}</span>` : `<label style="display:flex;flex-direction:row;gap:10px;align-items:flex-start"><input type="checkbox" data-ch="${i}" checked style="width:22px;height:22px;flex:none"><span class="small">${esc(c.txt)}</span></label>`).join('')}
     <button class="btn" id="rvApply">${real.length ? 'Appliquer' : 'Enregistrer le point'}</button>
+    <span class="small muted" style="text-align:center">Ensuite : les menus de la semaine à venir et la liste de courses.</span>
     <button class="btn ghost" id="rvBack">Revenir aux questions</button>`, (root) => {
     root.querySelector('#rvBack').onclick = () => reviewModal(week);
     root.querySelector('#rvApply').onclick = async (e) => {
@@ -2199,8 +2202,168 @@ function reviewSummary(week, ans) {
       const nextMon = addDays(week, 7);
       if (keep.length && S.plan) await regenerateFrom(nextMon > today() ? nextMon : addDays(today(), 1));
       closeModal(); toast(keep.length ? 'Programme adapté' : 'Point enregistré, merci !'); render();
+      // Le point continue avec les menus de la semaine à venir (et la liste de courses).
+      if (menuDays(menuWeek()).length) weekMenusModal(menuWeek(), true);
     };
   });
+}
+
+// ---------- Menus de la semaine et liste de courses ----------
+// Du vendredi au dimanche on prépare la semaine suivante ; sinon la fin de la semaine en cours.
+function menuWeek() { const wd = (parseDay(today()).getDay() + 6) % 7; return wd >= 4 ? addDays(mondayOf(today()), 7) : mondayOf(today()); }
+const menuDays = (week) => [0, 1, 2, 3, 4, 5, 6].map((i) => addDays(week, i)).filter((d) => d >= today());
+const mealRow = (meals, d, slot) => meals.find((x) => x.day === d && x.slot === slot && (x.member_id === null || x.member_id === S.me.id));
+function menuPools() {
+  const all = eligibleRecipes(S.recipes, S.allergenMap, [S.me, S.partner].filter(Boolean));
+  return { plat: all.filter((r) => (r.course || 'plat') === 'plat'), entree: all.filter((r) => r.course === 'entree'), dessert: all.filter((r) => r.course === 'dessert') };
+}
+async function weekMenusModal(week = menuWeek(), fromReview = false) {
+  const days = menuDays(week);
+  if (!days.length) return;
+  const pools = menuPools();
+  const seeds = {}; const openDays = new Set([days[0]]);
+  let meals = [];
+  const load = async () => {
+    const { data, error } = await sb.from('meals').select('*').eq('tandem_id', S.me.tandem_id).gte('day', days[0]).lte('day', days[days.length - 1]);
+    if (error) throw error;
+    meals = data || [];
+  };
+  const recipeName = (id) => S.recipes.find((x) => x.id === id)?.name || '';
+  const slotLabel = (m) => !m ? null : m.status === 'remplace' ? m.eaten_text : m.status === 'saute' ? 'pas de repas à prévoir' : recipeName(m.recipe_id);
+  const slotHtml = (d, slot) => {
+    const m = mealRow(meals, d, slot);
+    const k = `${d}|${slot}`;
+    const choices = mealChoices(pools.plat, d, slot, seeds[k] ? `#${seeds[k]}` : '');
+    if (m?.recipe_id && !choices.some((c) => c.id === m.recipe_id)) { const r = S.recipes.find((x) => x.id === m.recipe_id); if (r) { choices.unshift(r); choices.length = Math.min(choices.length, 3); } }
+    const extras = EXTRA.map(([c, lab]) => {
+      const key = `${slot}_${c}`; const x = mealRow(meals, d, key);
+      const opts = courseChoices(pools[c], d, key, seeds[`${d}|${key}`] ? `#${seeds[`${d}|${key}`]}` : '');
+      if (x?.recipe_id && !opts.some((o) => o.id === x.recipe_id)) { const r = S.recipes.find((y) => y.id === x.recipe_id); if (r) opts.unshift(r); }
+      return `<div style="display:flex;flex-direction:column;gap:6px"><span class="small" style="font-weight:600">${lab} <span class="muted" style="font-weight:400">· facultatif</span></span>
+        <div style="display:flex;flex-wrap:wrap;gap:6px">${opts.slice(0, 3).map((r) => `<button type="button" class="chip chip-long" data-wx="${d}|${key}|${r.id}" aria-pressed="${x?.recipe_id === r.id}">${esc(r.name)}${r.kcal_portion ? ` <span class="muted">~${r.kcal_portion} kcal</span>` : ''}</button>`).join('') || '<span class="small muted">Rien de compatible avec vos allergies.</span>'}
+        ${opts.length ? `<button type="button" class="link small" data-wmore="${d}|${key}" style="text-align:left">Autres idées</button>` : ''}</div></div>`;
+    }).join('');
+    const hasExtra = EXTRA.some(([c]) => mealRow(meals, d, `${slot}_${c}`));
+    return `<div style="display:flex;flex-direction:column;gap:8px">
+      <div class="row between"><b>${slot === 'midi' ? 'Midi' : 'Soir'}</b>${m && m.status !== 'choisi' ? `<span class="pill ${m.status === 'fait' ? 'ok' : ''}">${{ fait: 'Fait', remplace: 'Autre chose', saute: 'Pas de repas' }[m.status]}</span>` : ''}</div>
+      ${m && m.status === 'remplace' ? `<span class="small muted">Prévu : ${esc(m.eaten_text)}</span>` : ''}
+      ${choices.map((r) => `<button type="button" class="choice" data-wpick="${d}|${slot}|${r.id}" aria-pressed="${m?.recipe_id === r.id && m.status !== 'remplace'}" style="padding:10px">
+        <span style="font-weight:600">${esc(r.name)}</span>
+        <span class="small muted">${r.minutes ? `${r.minutes} min` : ''}${r.kcal_portion ? ` · ~${r.kcal_portion} kcal` : ''}${r.lunchbox ? ' · gamelle' : ''}${r.is_treat ? ' · plaisir' : ''}</span></button>`).join('') || '<span class="small muted">Aucune recette compatible avec vos allergies et régimes.</span>'}
+      <div class="row" style="flex-wrap:wrap;gap:12px">
+        <button type="button" class="link small" data-wmore="${d}|${slot}">🔄 Remplacer : autres idées</button>
+        ${m?.recipe_id ? `<button type="button" class="link small" data-wsee="${m.recipe_id}">Voir la recette</button>` : ''}
+        ${m?.status !== 'saute' ? `<button type="button" class="link small" data-wskip="${d}|${slot}">Pas besoin (resto, invités…)</button>` : ''}
+        ${m ? `<button type="button" class="link small" data-wclear="${d}|${slot}">Effacer</button>` : ''}
+      </div>
+      <details ${hasExtra ? 'open' : ''}><summary class="small" style="cursor:pointer;color:var(--me);font-weight:600">＋ Entrée et dessert (facultatif)</summary><div style="display:flex;flex-direction:column;gap:10px;margin-top:8px">${extras}</div></details>
+    </div>`;
+  };
+  const html = () => {
+    const total = days.length * 2;
+    const chosen = days.reduce((n, d) => n + ['midi', 'soir'].filter((s) => mealRow(meals, d, s)).length, 0);
+    return `<h2>🍽️ Les menus de la semaine</h2>
+      <span class="small muted">Semaine du ${esc(fmtDay(week, { day: 'numeric', month: 'long' }))}. Pour chaque repas, touche une des 3 idées (adaptées à vos allergies et régimes) ou « Remplacer » pour en voir d'autres. Entrée et dessert sont facultatifs. ${S.partner ? `${esc(S.partner.first_name)} voit les mêmes choix.` : ''}</span>
+      <div class="card"><span class="small"><b>${chosen} repas prévu${chosen > 1 ? 's' : ''} sur ${total}</b></span><div class="bar" style="background:var(--line)"><div style="width:${Math.round(chosen / total * 100)}%;background:var(--me)"></div></div></div>
+      ${days.map((d) => {
+        const sum = ['midi', 'soir'].map((s) => slotLabel(mealRow(meals, d, s)) || 'à choisir');
+        return `<details class="card white" data-wday="${d}" ${openDays.has(d) ? 'open' : ''} style="gap:10px"><summary style="cursor:pointer;display:flex;flex-direction:column;gap:2px"><span class="title">${esc(cap(fmtDay(d, { weekday: 'long', day: 'numeric', month: 'long' })))}</span><span class="small muted">Midi : ${esc(sum[0])} · Soir : ${esc(sum[1])}</span></summary>
+          <div style="display:flex;flex-direction:column;gap:16px;margin-top:10px">${slotHtml(d, 'midi')}${slotHtml(d, 'soir')}</div></details>`;
+      }).join('')}
+      <button class="btn" id="wShop">🛒 Faire ma liste de courses</button>
+      <button class="btn ghost" data-close>${fromReview ? 'Terminer le point' : 'Fermer'}</button>`;
+  };
+  const save = async (d, slot, patch) => {
+    const m = mealRow(meals, d, slot);
+    const row = { ...patch, updated_by: S.me.id, updated_at: new Date().toISOString() };
+    const res = m ? await sb.from('meals').update(row).eq('id', m.id)
+      : await sb.from('meals').insert({ tandem_id: S.me.tandem_id, member_id: null, day: d, slot, cheat: false, ...row });
+    if (res.error) return fail(res.error, 'Enregistrement impossible');
+    await refresh();
+  };
+  const clear = async (d, slot) => { const m = mealRow(meals, d, slot); if (!m) return; const { error } = await sb.from('meals').delete().eq('id', m.id); if (error) return fail(error, 'Suppression impossible'); await refresh(); };
+  let root;
+  const paint = () => {
+    const sheet = $modal.querySelector('.sheet'); const top = sheet?.scrollTop || 0;
+    root.innerHTML = html(); bind();
+    if (sheet) sheet.scrollTop = top;
+  };
+  const refresh = async () => { try { await load(); } catch (e) { return fail(e, 'Chargement impossible'); } paint(); };
+  const bind = () => {
+    root.querySelectorAll('details[data-wday]').forEach((el) => el.addEventListener('toggle', () => { if (el.open) openDays.add(el.dataset.wday); else openDays.delete(el.dataset.wday); }));
+    root.querySelectorAll('[data-wpick]').forEach((b) => b.onclick = () => {
+      const [d, slot, id] = b.dataset.wpick.split('|'); const m = mealRow(meals, d, slot);
+      if (m?.recipe_id === id && m.status === 'choisi') return clear(d, slot);
+      save(d, slot, { recipe_id: id, status: 'choisi', eaten_text: null, kind: null, cheat: false });
+    });
+    root.querySelectorAll('[data-wx]').forEach((b) => b.onclick = () => {
+      const [d, key, id] = b.dataset.wx.split('|'); const m = mealRow(meals, d, key);
+      if (m?.recipe_id === id) return clear(d, key);
+      save(d, key, { recipe_id: id, status: 'choisi' });
+    });
+    root.querySelectorAll('[data-wmore]').forEach((b) => b.onclick = () => { const k = b.dataset.wmore; seeds[k] = (seeds[k] || 0) + 1; paint(); });
+    root.querySelectorAll('[data-wskip]').forEach((b) => b.onclick = () => { const [d, slot] = b.dataset.wskip.split('|'); save(d, slot, { recipe_id: null, status: 'saute', eaten_text: null, kind: null, cheat: false }); });
+    root.querySelectorAll('[data-wclear]').forEach((b) => b.onclick = () => { const [d, slot] = b.dataset.wclear.split('|'); clear(d, slot); });
+    root.querySelectorAll('[data-wsee]').forEach((b) => b.onclick = async () => { await showRecipe(b.dataset.wsee); addBack(() => weekMenusModal(week, fromReview)); });
+    root.querySelector('#wShop').onclick = () => shoppingModal(week, () => weekMenusModal(week, fromReview));
+  };
+  try { await load(); } catch (e) { return fail(e, 'Chargement impossible'); }
+  openModal('<div id="wm" style="display:flex;flex-direction:column;gap:12px"></div>', (sheet) => { root = sheet.querySelector('#wm'); paint(); });
+}
+// Bouton « Retour » ajouté en bas d'une fiche ouverte depuis les menus de la semaine.
+function addBack(fn) {
+  const sheet = $modal.querySelector('.sheet'); if (!sheet) return;
+  const b = document.createElement('button'); b.className = 'btn ghost'; b.textContent = '‹ Retour aux menus'; b.onclick = fn;
+  sheet.appendChild(b);
+}
+async function shoppingModal(week, back) {
+  const days = menuDays(week);
+  const { data: rows, error } = await sb.from('meals').select('day,slot,recipe_id,status').eq('tandem_id', S.me.tandem_id).gte('day', days[0]).lte('day', days[days.length - 1]).eq('status', 'choisi').not('recipe_id', 'is', null);
+  if (error) return fail(error, 'Chargement impossible');
+  const planned = (rows || []).map((m) => ({ ...m, recipe: S.recipes.find((r) => r.id === m.recipe_id) })).filter((m) => m.recipe).sort((a, b) => (a.day + a.slot).localeCompare(b.day + b.slot));
+  if (!planned.length) {
+    return openModal(`<h2>🛒 Liste de courses</h2><div class="notice">Aucun repas choisi pour l'instant. Choisis d'abord quelques recettes dans les menus de la semaine.</div>${back ? '<button class="btn" id="sBack">‹ Retour aux menus</button>' : ''}`, (root) => root.querySelector('#sBack')?.addEventListener('click', back));
+  }
+  const { data: ingRows, error: e2 } = await sb.from('recipe_ingredients').select('recipe_id,position,label,qty,unit,ingredient_id').in('recipe_id', [...new Set(planned.map((m) => m.recipe_id))]).order('position');
+  if (e2) return fail(e2, 'Chargement impossible');
+  const byRecipe = {}; (ingRows || []).forEach((l) => (byRecipe[l.recipe_id] ||= []).push(l));
+  const store = `tf_courses_${week}`;
+  const load = () => { try { return JSON.parse(localStorage.getItem(store) || '{}'); } catch { return {}; } };
+  const st = { portions: S.partner ? 2 : 1, skip: [], done: [], ...load() };
+  const persist = () => { try { localStorage.setItem(store, JSON.stringify(st)); } catch {} };
+  const label = (m) => `${cap(fmtDay(m.day, { weekday: 'short', day: 'numeric' }))} ${m.slot.startsWith('midi') ? 'midi' : 'soir'}${m.slot.endsWith('_entree') ? ' · entrée' : m.slot.endsWith('_dessert') ? ' · dessert' : ''}`;
+  const keyOf = (m) => `${m.day}|${m.slot}`;
+  let groups = [];
+  const paint = (root) => {
+    const used = planned.filter((m) => !st.skip.includes(keyOf(m)));
+    groups = buildShoppingList(used.map((m) => ({ recipe: m.recipe, portions: st.portions })), byRecipe);
+    const left = groups.reduce((n, g) => n + g.items.filter((i) => !st.done.includes(i.key)).length, 0);
+    root.innerHTML = `<h2>🛒 Liste de courses</h2>
+      <span class="small muted">Tous les ingrédients des repas choisis, additionnés et rangés par rayon. Les quantités sont arrondies au-dessus ; coche ce que tu as déjà ou ce qui est dans le chariot.</span>
+      <div class="row between"><b class="small">Personnes par repas</b><div class="row" style="gap:6px"><button class="btn soft sm" data-sp="-1" aria-label="Moins">−</button><b>${st.portions}</b><button class="btn soft sm" data-sp="1" aria-label="Plus">+</button></div></div>
+      <span class="small muted" style="margin-top:-6px">Mets 4 pour cuisiner aussi les gamelles du lendemain.</span>
+      <details><summary class="small" style="cursor:pointer;color:var(--me);font-weight:600">${used.length} recette${used.length > 1 ? 's' : ''} sur ${planned.length} dans la liste · modifier</summary>
+        <div style="display:flex;flex-direction:column;gap:6px;margin-top:8px">${planned.map((m) => `<label class="small" style="display:flex;flex-direction:row;gap:8px;align-items:flex-start"><input type="checkbox" data-srec="${keyOf(m)}" ${st.skip.includes(keyOf(m)) ? '' : 'checked'} style="width:20px;height:20px;flex:none"><span><b>${esc(label(m))}</b> · ${esc(m.recipe.name)}</span></label>`).join('')}</div></details>
+      <div class="small"><b>${left}</b> article${left > 1 ? 's' : ''} à acheter</div>
+      ${groups.map((g) => `<div style="display:flex;flex-direction:column;gap:4px"><b>${esc(g.label)}</b>${g.items.map((i) => { const on = st.done.includes(i.key); return `<label style="display:flex;flex-direction:row;gap:10px;align-items:flex-start;padding:4px 0;font-weight:500"><input type="checkbox" data-sit="${esc(i.key)}" ${on ? 'checked' : ''} style="width:22px;height:22px;flex:none"><span style="${on ? 'text-decoration:line-through;opacity:.55' : ''}">${esc(i.text)}<span class="small muted" style="display:block">${esc(i.from.join(' · '))}</span></span></label>`; }).join('')}</div>`).join('')}
+      <div class="grid2"><button class="btn" id="sShare">Partager la liste</button><button class="btn ghost" id="sReset">Tout décocher</button></div>
+      ${back ? '<button class="btn ghost" id="sBack">‹ Retour aux menus</button>' : ''}`;
+    root.querySelectorAll('[data-sp]').forEach((b) => b.onclick = () => { st.portions = Math.min(8, Math.max(1, st.portions + Number(b.dataset.sp))); persist(); paint(root); });
+    root.querySelectorAll('[data-srec]').forEach((b) => b.onchange = () => { const k = b.dataset.srec; st.skip = b.checked ? st.skip.filter((x) => x !== k) : [...st.skip, k]; persist(); paint(root); });
+    root.querySelectorAll('[data-sit]').forEach((b) => b.onchange = () => {
+      const k = b.dataset.sit; st.done = b.checked ? [...st.done, k] : st.done.filter((x) => x !== k); persist();
+      const span = b.nextElementSibling; span.style.textDecoration = b.checked ? 'line-through' : ''; span.style.opacity = b.checked ? '.55' : '';
+    });
+    root.querySelector('#sReset').onclick = () => { st.done = []; persist(); paint(root); };
+    root.querySelector('#sShare').onclick = async () => {
+      const remaining = groups.map((g) => ({ ...g, items: g.items.filter((i) => !st.done.includes(i.key)) })).filter((g) => g.items.length);
+      const text = shoppingText(remaining, `Courses · semaine du ${fmtDay(week, { day: 'numeric', month: 'long' })} (${st.portions} pers.)`);
+      try { if (navigator.share) { await navigator.share({ title: 'Liste de courses', text }); return; } } catch (e) { if (e?.name === 'AbortError') return; }
+      try { await navigator.clipboard.writeText(text); toast('Liste copiée : colle-la où tu veux'); } catch { toast('Partage impossible sur cet appareil'); }
+    };
+    root.querySelector('#sBack')?.addEventListener('click', back);
+  };
+  openModal('<div id="sl" style="display:flex;flex-direction:column;gap:12px"></div>', (sheet) => paint(sheet.querySelector('#sl')));
 }
 
 // ---------- Recommencer le programme (accord du binôme) ----------
